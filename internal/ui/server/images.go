@@ -69,6 +69,10 @@ func fetchImage(ctx context.Context, url, dest string) error {
 	}
 	if err := os.Rename(f.Name(), dest); err != nil {
 		os.Remove(f.Name())
+		// Windows refuses to replace a file another request is saving or serving; that copy will do.
+		if _, statErr := os.Stat(dest); statErr == nil {
+			return nil
+		}
 		return err
 	}
 	return nil
