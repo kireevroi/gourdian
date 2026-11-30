@@ -673,6 +673,8 @@
     "last {n}": "последние {n}",
     "last {n} (practice or simulated)": "последние {n} (тренировочные или симуляция)",
     "{n}/match": "{n}/матч",
+    "{n}s per 10 min": "{n} с за 10 мин",
+    "usually {n}s in every 10 min": "обычно {n} с на каждые 10 мин",
     "unknown": "неизвестно",
     "Match {n}": "Матч {n}",
     "{change} vs previous 10": "{change} к прошлым 10",

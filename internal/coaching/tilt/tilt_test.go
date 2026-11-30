@@ -79,3 +79,23 @@ func TestTheReasonIsWordedInThePlayersLanguage(t *testing.T) {
 		t.Fatalf("Russian should not read as English: %q", ru)
 	}
 }
+
+func TestTheSittingIsSummedUpWhileItLasts(t *testing.T) {
+	now := time.Date(2026, 9, 20, 22, 0, 0, 0, time.UTC)
+	game := func(ago time.Duration, result string, deaths int) model.MatchSummary {
+		return model.MatchSummary{Source: model.SourceLive, Result: result, Deaths: deaths, EndedAt: now.Add(-ago)}
+	}
+	// The morning game is another sitting.
+	matches := []model.MatchSummary{game(10*time.Hour, "win", 2), game(130*time.Minute, "win", 4), game(80*time.Minute, "loss", 8), game(20*time.Minute, "loss", 9)}
+	mmr := []model.MMREntry{{Date: now.Add(-130 * time.Minute), MMR: 3000}, {Date: now.Add(-20 * time.Minute), MMR: 2975}}
+	s := Sitting(matches, mmr, now, "en")
+	if s == nil || s.Games != 3 || s.Wins != 1 || s.Losses != 2 || s.MMR != -25 || s.Deaths != 7 {
+		t.Fatalf("sitting = %+v, want 3 games, 1–2, down 25, 7 deaths a game", s)
+	}
+	if s.Break == "" {
+		t.Error("two losses in a row and no word about a break")
+	}
+	if s := Sitting(matches, mmr, now.Add(3*time.Hour), "en"); s != nil {
+		t.Errorf("a sitting that ended hours ago is still under way: %+v", s)
+	}
+}

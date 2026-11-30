@@ -1,7 +1,7 @@
 import { $, esc, ROLE_NAMES, api, toast, t, tp, sayInBrowser, events, onSettings, setSettings, saveSettings, positionButtons, cfg } from './app.js';
 
 positionButtons($('positions'));
-const HOTKEYS = [['hud_edit', 'Move, resize and fade the HUD'], ['dashboard', 'Open this dashboard'], ['hud_toggle', 'Hide or show the HUD']];
+const HOTKEYS = [['hud_edit', 'Move, resize and fade the HUD'], ['dashboard', 'Open this dashboard'], ['hud_toggle', 'Hide or show the HUD'], ['ask', 'Ask the AI coach for advice now']];
 let capturing = null;
 
 // keyName turns a keydown into the key part of a shortcut, or '' for keys that can't be one.
@@ -60,6 +60,7 @@ onSettings((c) => {
 
   $('rec-auto').checked = s.recording.auto;
   if (document.activeElement !== $('rec-keep')) $('rec-keep').value = s.recording.keep;
+  $('keep-detail').value = String(s.keep_detail_months || 0);
   $('rec-state').textContent = c.recording ? tp('Recording to {file}', { file: c.recording.split(/[\\/]/).pop() }) : t('Not recording right now.');
   $('rec-now').textContent = c.recording ? 'Stop recording' : 'Record now';
 
@@ -179,6 +180,7 @@ $('stratz-key').addEventListener('change', (e) => {
 $('stratz-remove').addEventListener('click', () => saveStratz(''));
 
 $('rec-auto').addEventListener('change', (e) => saveSettings({ recording: { auto: e.target.checked } }));
+$('keep-detail').addEventListener('change', (e) => saveSettings({ keep_detail_months: Number(e.target.value) }));
 $('rec-keep').addEventListener('change', (e) => saveSettings({ recording: { keep: Number(e.target.value) } }));
 $('rec-now').addEventListener('click', async () => {
   try { setSettings(await api('/api/recording', { method: 'POST', body: { on: !cfg.recording } })); } catch (e) { toast(e.message, true); }

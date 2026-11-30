@@ -26,7 +26,16 @@ type MatchSummary struct {
 	// LastHitsByMinute is OpenDota's per-minute count, for matches the trainer didn't sample live.
 	LastHitsByMinute []int          `json:"-"`
 	TipCounts        map[string]int `json:"tip_counts"`
-	RankTier         int            `json:"rank_tier,omitempty"`
+	// HabitSeconds is the game time spent in each habit's state, such as without a TP scroll,
+	// by rule id. nil for a match from before this was measured, or not watched live.
+	HabitSeconds map[string]int `json:"habit_seconds,omitempty"`
+	// DeathKinds counts the match's deaths by what was true when they happened, as the Death*
+	// constants name; one death can count under several. nil when it wasn't watched live.
+	DeathKinds map[string]int `json:"death_kinds,omitempty"`
+	// HabitResponse is the usual seconds from a habit's warning to the player fixing it, by
+	// rule id, for the habits that were warned about and then fixed.
+	HabitResponse map[string]int `json:"habit_response,omitempty"`
+	RankTier      int            `json:"rank_tier,omitempty"`
 	// GameMode is OpenDota's mode number, 0 until it says; kept since Turbo pays about double.
 	GameMode  int    `json:"game_mode,omitempty"`
 	Simulated bool   `json:"simulated,omitempty"`
@@ -62,10 +71,21 @@ func (m *MatchSummary) TakeLive(live MatchSummary) {
 	m.HeroID, m.Hero, m.Role, m.Team, m.Result, m.EndedAt = live.HeroID, live.Hero, live.Role, live.Team, live.Result, live.EndedAt
 	m.DurationSec, m.Kills, m.Deaths, m.Assists = live.DurationSec, live.Kills, live.Deaths, live.Assists
 	m.LastHits, m.Denies, m.GPM, m.XPM = live.LastHits, live.Denies, live.GPM, live.XPM
-	m.LastHitsAt, m.DeathClocks, m.TipCounts = live.LastHitsAt, live.DeathClocks, live.TipCounts
+	m.LastHitsAt, m.DeathClocks, m.TipCounts, m.HabitSeconds = live.LastHitsAt, live.DeathClocks, live.TipCounts, live.HabitSeconds
+	m.HabitResponse, m.DeathKinds = live.HabitResponse, live.DeathKinds
 	if live.RankTier != 0 {
 		m.RankTier = live.RankTier
 	}
+}
+
+// HabitPer10 is the seconds in every ten minutes of the match spent in a habit's state, which
+// compares a long game with a short one and doesn't move with how often the warning repeats.
+// ok is false when the match didn't measure it.
+func (m MatchSummary) HabitPer10(rule string) (float64, bool) {
+	if m.HabitSeconds == nil || m.DurationSec <= 0 {
+		return 0, false
+	}
+	return float64(m.HabitSeconds[rule]) * 600 / float64(m.DurationSec), true
 }
 
 // GameModeTurbo is the mode that pays double, as OpenDota numbers the modes.
@@ -143,4 +163,24 @@ type Review struct {
 	Strengths     []string  `json:"strengths"`
 	Improve       []string  `json:"improve"`
 	NextGameFocus string    `json:"next_game_focus"`
+	// Local marks a review the trainer wrote itself from the numbers, with no AI coach to ask.
+	Local bool `json:"local,omitempty"`
+}
+
+// What was true when the player died, for DeathKinds.
+const (
+	DeathEnemySide = "enemy_side" // on the enemy's half of the map
+	DeathNight     = "night"      // at night
+	DeathNoTP      = "no_tp"      // carrying no TP scroll
+	DeathWithGold  = "with_gold"  // holding a lot of gold that a death takes a share of
+	DeathNoBuyback = "no_buyback" // late in the game without the gold to buy back
+)
+
+// DeathKindOrder is the order the kinds are listed in, the most telling first.
+var DeathKindOrder = []string{DeathEnemySide, DeathNoBuyback, DeathWithGold, DeathNoTP, DeathNight}
+
+// DeathKindWords says a kind as the end of "3 of your 7 deaths were ...".
+var DeathKindWords = map[string]string{
+	DeathEnemySide: "on the enemy's side of the map", DeathNight: "at night", DeathNoTP: "without a TP scroll",
+	DeathWithGold: "with 600 or more unreliable gold unspent", DeathNoBuyback: "after 30:00 without buyback gold",
 }

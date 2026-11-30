@@ -116,3 +116,17 @@ func TestTargetsAreAskedForOutsideTheEngineLock(t *testing.T) {
 	close(src.release)
 	<-done
 }
+
+func TestSupportTargetsSitJustAboveTheUsual(t *testing.T) {
+	game := func(obs, sen, stacks int, parsed bool) model.MatchSummary {
+		return model.MatchSummary{ObsPlaced: obs, SenPlaced: sen, CampsStacked: stacks, Parsed: parsed}
+	}
+	// The unparsed match would drag every median to zero if it counted.
+	got := SupportTargetsFrom([]model.MatchSummary{game(10, 6, 2, true), game(0, 0, 0, false), game(12, 8, 4, true), game(8, 4, 0, true)})
+	if got == nil || got.Observers != 11 || got.Sentries != 7 || got.Stacks != 3 || got.Games != 3 {
+		t.Fatalf("targets = %+v, want 11 observers, 7 sentries and 3 stacks from 3 games", got)
+	}
+	if got := SupportTargetsFrom([]model.MatchSummary{game(10, 6, 2, true), game(12, 8, 4, true)}); got != nil {
+		t.Errorf("targets from two games: %+v", got)
+	}
+}

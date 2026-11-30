@@ -40,6 +40,7 @@ const (
 	actToggle action = iota + 1
 	actEdit
 	actDashboard
+	actAsk
 	actPosition // actPosition+0..4 pick positions 1 to 5
 )
 
@@ -527,6 +528,8 @@ func (u *xui) do(a action) {
 		u.setEditing(!u.editing)
 	case actDashboard:
 		u.openDashboard()
+	case actAsk:
+		askCoach(u.api, u.log)
 	default:
 		if i := int(a - actPosition); i >= 0 && i < len(dota.Roles) {
 			u.pickPosition(i)
@@ -622,7 +625,7 @@ func (u *xui) registerHotkeys(hk config.HotkeySettings) {
 		a       action
 		setting string
 		combo   string
-	}{{actToggle, "hud_toggle", hk.HUDToggle}, {actEdit, "hud_edit", hk.HUDEdit}, {actDashboard, "dashboard", hk.Dashboard}} {
+	}{{actToggle, "hud_toggle", hk.HUDToggle}, {actEdit, "hud_edit", hk.HUDEdit}, {actDashboard, "dashboard", hk.Dashboard}, {actAsk, "ask", hk.Ask}} {
 		h, err := hotkey.Parse(k.combo)
 		if err == nil {
 			err = u.grabKey(h, k.a)

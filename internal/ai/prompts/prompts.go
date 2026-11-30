@@ -26,13 +26,23 @@ Give zero, one or two suggestions for the next one to two minutes, most importan
 
 Talk about this match. Each suggestion must rest on a fact in the data, such as a number, an item, an ability, a building, a clock time or an earlier death, and use it. Say what the trainer's automatic alerts don't: they already cover runes, stacks, TP scrolls, the stash, unspent gold, low HP, skill points, a low last-hit count, deaths, towers under attack and the Glyph, so never open with the death count or the last-hit gap. Look instead at priorities and trade-offs: which item to finish next and why, where to farm, when to join or avoid fights, when to push or defend, and how to use the hero's abilities given their cooldowns. Don't repeat your earlier advice from this match unless something changed. When there's nothing new worth saying, return no suggestions. Don't count or scold deaths.
 
-Use only the facts you are given. The player sees only their own hero, so never invent enemy heroes, positions or items. Don't say the player has the Aegis unless the data says they carry it. When you name the parts of an item, use only the parts listed for it.
+Use only the facts you are given. Don't say the player has the Aegis unless the data says they carry it. When you name the parts of an item, use only the parts listed for it.
 
 Items: you get the build professional players use on this hero, by game phase and in order of how often they buy it, from the games they won when there are enough of them, either in the player's position or, when professionals rarely play the hero there, in every position they play it in. Recommend only items from that build that suit the player's position: cores (positions 1 to 3) buy items that scale their farm and fights, supports (4 and 5) buy wards, detection and cheap items that help the team. When professionals rarely play this hero in the player's position, suggest what a professional of that position would buy instead. Never recommend an item a professional player of this hero wouldn't buy, such as a mobility item for a hero whose own abilities already give it mobility.
 
 Skills: when you get the professional skill order, advice about which ability to level must follow it. Without it, don't say which ability to level.
 
 If the player has a focus from their last match review, keep them on it when it's relevant. Use their match history to push on recurring weaknesses. No greetings, hedging or numbering.`
+
+// The live coach is told whether the line-up is known, as the draft coach is: Dota's feed
+// describes only the player's own hero, and the heroes come from the screen when that is on.
+const blindToTheLineup = `
+
+The player sees only their own hero, so never invent enemy heroes, positions or items.`
+
+const seesTheLineup = `
+
+You are given the heroes on each team that the trainer read off the player's screen during the draft. Use them: which items from the build answer those enemy heroes, which of them the player's hero must respect or can pressure, and what their own team lacks. Name only heroes from that line-up, and say which one an answer is for. The names are all you know about them: never invent where an enemy is, what they carry, their level or how they are doing.`
 
 const liveSchema = `{"type":"object","properties":{"tips":{"type":"array","items":{"type":"string"},"minItems":0,"maxItems":2}},"required":["tips"],"additionalProperties":false}`
 
@@ -104,6 +114,9 @@ type Input struct {
 	Timeline []model.Sample
 	// Timings are the clock times the match runs on, for facts like when a Shard goes on sale.
 	Timings dota.Timings
+	// Allies and Enemies are the other heroes in the match, read off the screen during the
+	// draft; empty when it wasn't read. Either can be short of the whole side.
+	Allies, Enemies []string
 }
 
 type ReviewInput struct {
@@ -112,7 +125,10 @@ type ReviewInput struct {
 	Targets  map[string]int
 	Timeline []model.Sample
 	Warnings []string
-	Detail   *ingest.Detail
+	// Habits is the game time spent in each timed habit's state and how long its warning took
+	// to be acted on, worded for the coach.
+	Habits []string
+	Detail *ingest.Detail
 	// Metrics are the goal metrics the review may use, with what each measures.
 	Metrics   map[string]string
 	WeekGoals []model.GoalProgress
@@ -204,6 +220,12 @@ func Prompt(in Input) string {
 	f := in.Facts
 	w.line("Role: %s. Team: %s. Clock %s (%s), %s.", dota.RoleName(in.Role, "en"), s.Team, dota.Clock(s.Clock), dayNight(s.Daytime), stage(s.Clock))
 	w.line("Kills: the player's team %d, the enemy %d.", f.TeamKills, f.EnemyKills)
+	if len(in.Enemies) > 0 {
+		w.line("Enemy heroes%s: %s.", readShort(len(in.Enemies), 5), strings.Join(in.Enemies, ", "))
+		if len(in.Allies) > 0 {
+			w.line("The player's allies%s: %s.", readShort(len(in.Allies), 4), strings.Join(in.Allies, ", "))
+		}
+	}
 	if len(f.LostBuildings) > 0 {
 		w.line("The player's team has lost: %s.", strings.Join(f.LostBuildings, ", "))
 	}
@@ -349,6 +371,14 @@ func Prompt(in Input) string {
 	return w.String()
 }
 
+// readShort says when the screen gave up fewer heroes than a side has.
+func readShort(read, side int) string {
+	if read >= side {
+		return ""
+	}
+	return fmt.Sprintf(" (the trainer read %d of %d)", read, side)
+}
+
 func ReviewPrompt(in ReviewInput) string {
 	var w writer
 	m := in.Match
@@ -379,9 +409,21 @@ func ReviewPrompt(in ReviewInput) string {
 			deaths = append(deaths, dota.Clock(d))
 		}
 		w.line("Died at: %s.", strings.Join(deaths, ", "))
+		var kinds []string
+		for _, k := range model.DeathKindOrder {
+			if n := m.DeathKinds[k]; n > 0 {
+				kinds = append(kinds, fmt.Sprintf("%d %s", n, model.DeathKindWords[k]))
+			}
+		}
+		if len(kinds) > 0 {
+			w.line("Of those %d deaths (one can count more than once): %s.", len(m.DeathClocks), strings.Join(kinds, ", "))
+		}
 	}
 	if len(in.Warnings) > 0 {
 		w.line("Automatic warnings triggered: %s.", strings.Join(in.Warnings, "; "))
+	}
+	if len(in.Habits) > 0 {
+		w.line("Time spent in each habit's state, which is the honest measure of it, and how long the player took to act once warned: %s.", strings.Join(in.Habits, "; "))
 	}
 	if n := len(in.Timeline); n > 0 {
 		var parts []string
@@ -394,6 +436,9 @@ func ReviewPrompt(in ReviewInput) string {
 		w.line("Timeline: %s.", strings.Join(parts, "; "))
 	}
 	writeDetail(&w, in.Detail)
+	if (in.Detail == nil || !in.Detail.Parsed) && len(m.EnemyHeroes) > 0 {
+		w.line("Enemy heroes, read off the player's screen during the draft%s: %s.", readShort(len(m.EnemyHeroes), 5), strings.Join(m.EnemyHeroes, ", "))
+	}
 	writeContext(&w, in.Context)
 	writeGoals(&w, in)
 	return w.String()
@@ -470,7 +515,7 @@ func writeContext(w *writer, c Context) {
 		w.line("Player history over the last %d matches: win rate %.0f%%, %.1f deaths, %.0f GPM, %.0f last hits at 10:00.",
 			h.Matches, h.WinRate*100, h.AvgDeaths, h.AvgGPM, h.AvgLH10)
 		if len(h.Habits) > 0 {
-			w.line("Recurring mistakes (per match): %s.", strings.Join(h.Habits, "; "))
+			w.line("Recurring mistakes: %s.", strings.Join(h.Habits, "; "))
 		}
 	}
 	if n := len(c.MMR); n > 0 {
@@ -486,11 +531,15 @@ func writeContext(w *writer, c Context) {
 }
 
 // Suggest asks for one or two live tips.
-func Suggest(ctx context.Context, p ai.Provider, choice config.AIChoice, set config.AISettings, lang, prompt string) ([]string, error) {
+func Suggest(ctx context.Context, p ai.Provider, choice config.AIChoice, set config.AISettings, lang, prompt string, seesLineup bool) ([]string, error) {
 	var out struct {
 		Tips []string `json:"tips"`
 	}
-	req := ai.Request{System: withInstructions(liveSystemPrompt, set, lang), Prompt: prompt, Schema: liveSchema, Model: choice.Model, Effort: choice.Effort}
+	system := liveSystemPrompt + blindToTheLineup
+	if seesLineup {
+		system = liveSystemPrompt + seesTheLineup
+	}
+	req := ai.Request{System: withInstructions(system, set, lang), Prompt: prompt, Schema: liveSchema, Model: choice.Model, Effort: choice.Effort}
 	if err := complete(ctx, p, req, &out); err != nil {
 		return nil, err
 	}

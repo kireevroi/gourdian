@@ -31,6 +31,7 @@ import (
 	"gourdian/internal/coaching/position"
 	"gourdian/internal/coaching/rules"
 	"gourdian/internal/coaching/targets"
+	"gourdian/internal/coaching/trend"
 	"gourdian/internal/data/ingest"
 	"gourdian/internal/data/mmr"
 	"gourdian/internal/data/opendota"
@@ -91,6 +92,7 @@ type Server struct {
 
 	dirty     atomic.Bool
 	importing atomic.Bool
+	followUps inFlight
 	accountID atomic.Value
 	quit      func()
 }
@@ -250,6 +252,7 @@ func (s *Server) Run(ctx context.Context) {
 	s.bg.Go(s.learnLastHitCurves)
 	s.bg.Go(func(context.Context) { s.providers.StartupCheck() })
 	s.bg.Go(func(context.Context) { s.ensurePiper() })
+	s.bg.Go(func(context.Context) { s.pruneDetail() })
 	tick := time.NewTicker(400 * time.Millisecond)
 	defer tick.Stop()
 	var n int
@@ -327,6 +330,10 @@ func (s *Server) handleGSI(w http.ResponseWriter, r *http.Request) {
 	if matchID == "" && st.Map != nil {
 		matchID = st.Map.MatchID
 	}
+	if res.NewMatch {
+		// Before the briefing, which says who the match is against.
+		s.keepLineup(matchID)
+	}
 	cfg.Settings = s.applyDetectedRole(res, matchID, cfg.Settings)
 	if st.InMatch() && st.Map.ClockTime < 0 && !strings.HasPrefix(matchID, "sim-") {
 		s.briefMatch(matchID, cfg.Settings)
@@ -361,6 +368,11 @@ func (s *Server) recordMatch(m *model.MatchSummary, set config.Settings) {
 	if acct, _ := s.accountID.Load().(string); acct != "" {
 		m.RankTier = s.data.RankTier(acct)
 	}
+	// OpenDota's parse replaces these with all five; until then, and for a match it never
+	// parses, the draft read off the screen is who they played against.
+	if len(m.EnemyHeroes) == 0 {
+		_, m.EnemyHeroes = s.lineupNames(m.MatchID, m.HeroID)
+	}
 	switch err := s.stats.AppendMatch(*m); {
 	case errors.Is(err, stats.ErrDuplicate) && m.Resumed:
 		// Recorded early when Dota went quiet; the match went on, so its end replaces that.
@@ -377,6 +389,7 @@ func (s *Server) recordMatch(m *model.MatchSummary, set config.Settings) {
 	s.drillResult(*m, set)
 	s.askForMMR(m)
 	s.goalFeedback(*m, set)
+	s.trendNote(*m, set)
 	s.tiltCheck(*m, set)
 	s.hub.publish("match", m)
 	s.log.Info("match recorded", "match", m.MatchID, "result", m.Result, "csv", s.stats.Dir())
@@ -384,6 +397,41 @@ func (s *Server) recordMatch(m *model.MatchSummary, set config.Settings) {
 		s.rememberHeroRole(m.HeroID, m.Role)
 	}
 	s.afterMatch(*m, set)
+}
+
+// pruneDetail drops match detail older than the player asked to keep, once at each start.
+func (s *Server) pruneDetail() {
+	months := s.cfg.Settings().KeepDetailMonths
+	if months <= 0 {
+		return
+	}
+	gone, err := s.stats.PruneDetail(time.Now().AddDate(0, -months, 0))
+	if err != nil {
+		s.log.Warn("couldn't clear out old match detail", "err", err)
+		return
+	}
+	if gone > 0 {
+		s.log.Info("cleared out old match detail", "rows", gone, "older_than_months", months)
+	}
+}
+
+// trendNote says, after every fifth real match in a position, what has moved since the five
+// before, when something has.
+func (s *Server) trendNote(m model.MatchSummary, set config.Settings) {
+	if !m.Real() || m.Role == "" {
+		return
+	}
+	matches, err := s.stats.MatchesWhere(stats.MatchFilter{Role: m.Role, Real: true})
+	if err != nil {
+		return
+	}
+	line := func(lang string) string { return trend.Line(matches, m.Role, lang) }
+	if line(set.Language) == "" {
+		return
+	}
+	tip := coach.Tip{Rule: "trend", Category: "focus", Severity: coach.Info, Clock: m.DurationSec, At: time.Now(),
+		Text: line(set.Language), Speech: line(set.Language), Quiet: true}
+	s.emitTips(m.MatchID, []coach.Tip{tip}, set)
 }
 
 // finishResumed replaces the record of a match that was saved when Dota stopped sending

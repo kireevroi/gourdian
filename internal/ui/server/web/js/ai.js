@@ -18,6 +18,13 @@ function renderJobs() {
   $('draft-on').checked = ai.draft;
   if (![...$('interval').options].some((o) => Number(o.value) === ai.interval)) $('interval').add(new Option(`every ${ai.interval} s`, ai.interval));
   $('interval').value = String(ai.interval);
+  const cap = ai.max_per_match || 0;
+  if (![...$('max-per-match').options].some((o) => Number(o.value) === cap)) $('max-per-match').add(new Option(`at most ${cap} a match`, cap));
+  $('max-per-match').value = String(cap);
+  api('/api/ai/status').then((st) => {
+    const u = st.usage || {};
+    $('ai-usage').textContent = `Asked since the trainer started: ${u.live || 0} live tips (${u.this_match || 0} this match), ${u.drafts || 0} on a pick, ${u.reviews || 0} reviews.`;
+  }).catch(() => {});
   for (const row of document.querySelectorAll('.row[data-job]')) {
     const job = row.dataset.job, c = jobChoice(job), p = byID(c.provider);
     if (row.contains(document.activeElement)) continue;
@@ -214,6 +221,7 @@ $('live-on').addEventListener('change', (e) => saveSettings({ ai: { enabled: e.t
 $('review-on').addEventListener('change', (e) => saveSettings({ ai: { review: e.target.checked } }));
 $('draft-on').addEventListener('change', (e) => saveSettings({ ai: { draft: e.target.checked } }));
 $('interval').addEventListener('change', (e) => saveSettings({ ai: { interval: Number(e.target.value) } }));
+$('max-per-match').addEventListener('change', (e) => saveSettings({ ai: { max_per_match: Number(e.target.value) } }));
 $('ai-save').addEventListener('click', async () => {
   if (await saveSettings({ ai: { profile: $('ai-profile').value, instructions: $('ai-instructions').value } })) {
     $('ai-save-note').textContent = 'Saved';

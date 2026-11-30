@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -11,7 +12,10 @@ import (
 	"time"
 )
 
-const imageCDN = "https://cdn.cloudflare.steamstatic.com/"
+const (
+	imageCDN = "https://cdn.cloudflare.steamstatic.com/"
+	maxImage = 4 << 20
+)
 
 // handleImage serves hero and item art from a disk cache, fetching from Steam's CDN on first use.
 func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
@@ -50,18 +54,22 @@ func fetchImage(ctx context.Context, url, dest string) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
-	tmp := dest + ".tmp"
-	f, err := os.Create(tmp)
+	// A name of its own, so two requests for one picture don't write over each other.
+	f, err := os.CreateTemp(filepath.Dir(dest), filepath.Base(dest)+".*.tmp")
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(f, io.LimitReader(resp.Body, 4<<20)); err != nil {
-		f.Close()
-		os.Remove(tmp)
+	n, err := io.Copy(f, io.LimitReader(resp.Body, maxImage+1))
+	if err == nil && n > maxImage {
+		err = errors.New("image too large")
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		os.Remove(f.Name())
 		return err
 	}
-	if err := f.Close(); err != nil {
+	if err := os.Rename(f.Name(), dest); err != nil {
+		os.Remove(f.Name())
 		return err
 	}
-	return os.Rename(tmp, dest)
+	return nil
 }

@@ -74,6 +74,18 @@ func sendLayout(a api, log *slog.Logger, o config.OverlaySettings) {
 	}()
 }
 
+// askCoach asks the AI coach for advice now, as the dashboard's button does. The trainer
+// refuses when no coach is connected or one is already answering, which is not worth a word.
+func askCoach(a api, log *slog.Logger) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := a.do(ctx, "POST", "/api/ai/ask", nil, nil); err != nil {
+			log.Info("the coach wasn't asked", "err", err)
+		}
+	}()
+}
+
 // sendPosition tells the trainer the position picked with Ctrl+Shift+1 to 5 (i is 0 to 4).
 func sendPosition(a api, log *slog.Logger, i int) {
 	role := dota.Roles[i]

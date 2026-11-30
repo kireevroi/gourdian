@@ -58,8 +58,11 @@ type AISettings struct {
 	Live    AIChoice `json:"live"`
 	Reviews AIChoice `json:"reviews"`
 	// Fallback answers when the chosen provider is logged out or out of usage; empty means none.
-	Fallback     AIChoice          `json:"fallback"`
-	Interval     int               `json:"interval"`
+	Fallback AIChoice `json:"fallback"`
+	Interval int      `json:"interval"`
+	// MaxPerMatch caps the live tips the coach is asked for on its own in one match, for a
+	// provider billed per request; 0 is no cap. Asking by hand is never refused.
+	MaxPerMatch  int               `json:"max_per_match"`
 	Profile      string            `json:"profile"`
 	Instructions string            `json:"instructions"`
 	CLIPaths     map[string]string `json:"cli_paths,omitempty"` // provider id -> path to its CLI
@@ -217,6 +220,8 @@ type HotkeySettings struct {
 	HUDEdit   string `json:"hud_edit"`
 	HUDToggle string `json:"hud_toggle"`
 	Dashboard string `json:"dashboard"`
+	// Ask puts a question to the AI coach, as the dashboard's button does.
+	Ask string `json:"ask"`
 }
 
 type RecordingSettings struct {
@@ -246,7 +251,10 @@ type Settings struct {
 	AI           AISettings        `json:"ai"`
 	Overlay      OverlaySettings   `json:"overlay"`
 	Recording    RecordingSettings `json:"recording"`
-	Hotkeys      HotkeySettings    `json:"hotkeys"`
+	// KeepDetailMonths is how long a match's per-minute samples and tips are kept; the match
+	// itself and its review stay for good. 0 keeps everything.
+	KeepDetailMonths int            `json:"keep_detail_months"`
+	Hotkeys          HotkeySettings `json:"hotkeys"`
 	// DashboardWindow opens the dashboard in its own app window instead of a browser tab.
 	DashboardWindow bool        `json:"dashboard_window"`
 	HUDWidgets      []HUDWidget `json:"hud_widgets"`
@@ -353,7 +361,7 @@ func (s Settings) Validate() error {
 		}
 	}
 	seen := map[string]bool{}
-	for _, hk := range []string{s.Hotkeys.HUDEdit, s.Hotkeys.HUDToggle, s.Hotkeys.Dashboard} {
+	for _, hk := range []string{s.Hotkeys.HUDEdit, s.Hotkeys.HUDToggle, s.Hotkeys.Dashboard, s.Hotkeys.Ask} {
 		h, err := hotkey.Parse(hk)
 		if err != nil {
 			return err
@@ -379,6 +387,12 @@ func (s Settings) Validate() error {
 	}
 	if s.AI.Interval < 60 {
 		return fmt.Errorf("AI interval must be at least 60 seconds")
+	}
+	if s.KeepDetailMonths < 0 || s.KeepDetailMonths > 120 {
+		return fmt.Errorf("match detail can be kept for 0 months, meaning for good, up to 120")
+	}
+	if s.AI.MaxPerMatch < 0 || s.AI.MaxPerMatch > 200 {
+		return fmt.Errorf("the cap on live tips in a match must be between 0, for none, and 200")
 	}
 	if len(s.AI.Profile) > maxPromptText || len(s.AI.Instructions) > maxPromptText {
 		return fmt.Errorf("AI profile and instructions are limited to %d characters each", maxPromptText)
@@ -412,7 +426,7 @@ func Default() Config {
 			Overlay:         OverlaySettings{HUDCorner: "top-right", HUDScale: 100, HUDOpacity: 100, HUDWidth: 460, HUDBackground: 70, HUDShadow: true},
 			HUDWidgets:      DefaultWidgets(),
 			Recording:       RecordingSettings{Auto: true, Keep: 20},
-			Hotkeys:         HotkeySettings{HUDEdit: "Ctrl+Shift+F10", HUDToggle: "Ctrl+Shift+F9", Dashboard: "Ctrl+Shift+F11"},
+			Hotkeys:         HotkeySettings{HUDEdit: "Ctrl+Shift+F10", HUDToggle: "Ctrl+Shift+F9", Dashboard: "Ctrl+Shift+F11", Ask: "Ctrl+Shift+F8"},
 			DashboardWindow: true,
 			TiltCheck:       true,
 		},

@@ -10,6 +10,7 @@ The app has no window of its own; it lives in the **system tray** near the clock
 | **Ctrl+Shift+F10** | Move and resize the HUD: drag it, scroll for size, Ctrl+scroll for background, click Done |
 | **Ctrl+Shift+F11** | Open the dashboard |
 | **Ctrl+Shift+F9** | Hide or show the HUD |
+| **Ctrl+Shift+F8** | Ask the AI coach for advice now |
 
 The F-key shortcuts can be changed on the Settings page.
 
@@ -40,9 +41,9 @@ The HUD shows during a match and while you're choosing a hero, never takes focus
 |---|---|
 | Alerts | The latest tip in large type for a few seconds; choose every tip, warnings and up, or urgent only, and whether AI tips show |
 | Position | Before 2:30, the position you're coached as |
-| Drill | The habit you're drilling, and how often it happened this game |
+| Drill | The habit you're drilling, and how it is going this game: the time spent in it for a habit that is a state, such as carrying no TP scroll, or how often it happened for one that is an event, such as a death |
 | Pick help | While you choose a hero: the heroes worth taking in your position |
-| Briefing | Before the horn: your record on the hero, the last-hit target, core item goals and unfinished weekly goals |
+| Briefing | Before the horn: your record on the hero, the last-hit target, core item goals and unfinished weekly goals; with the enemy picks read off your screen, who you're against and your own record against each |
 | Focus | Your focus from the last review, before the horn and while dead |
 | While dead | Respawn time and gold to spend |
 | Timers | Runes, neutral items, Roshan and Tormentor, stack pulls, the turn of day and night; how many, which kinds, and how far ahead |
@@ -82,7 +83,7 @@ All of those numbers are yours to change, on Settings › **Pick help**, because
 
 The top of the list is read aloud for each position you name, and again once the other side has finished each wave of picks, since that is when the advice has changed. Each reading starts with who they have, so you can hear whether the trainer is reading your screen correctly. The AI coach adds a sentence on which to take (AI page › **A word on your pick**), and it answers again on each wave too — its first answer is made before anyone has picked.
 
-Once you take a hero the advice about which to take goes, since it is settled, but the draft stays up: who the other side has taken and what the two line-ups are short of keep filling in while the rest of them pick, which is what tells you what to buy and what to expect. It all goes when the game starts.
+Once you take a hero the advice about which to take goes, since it is settled, but the draft stays up: who the other side has taken and what the two line-ups are short of keep filling in while the rest of them pick, which is what tells you what to buy and what to expect. The card goes when the game starts, but the line-up is kept for the match: the AI coach is told who is on each side, and the enemy heroes are saved with the match.
 
 ### Where the enemy picks come from
 
@@ -90,7 +91,7 @@ Valve sends the draft to spectators and not to players, so Dota's own feed tells
 
 What is left is the screen. Settings › Pick help › **Read the enemy picks off your screen** turns on reading the ten hero portraits Dota draws along the top of the game: the same pixels a screenshot would take, from the strip those portraits sit in, only while you are choosing a hero. It is off until you ask for it.
 
-Once it is on, the heroes the other side has taken are shown on the pick card, and each hero you might take is weighed against them — a line like `+4% against their picks`. That weighing is deliberately gentle: OpenDota's record of two heroes meeting is a hundred-odd games measured across every position, so it orders heroes that are otherwise level rather than choosing one for you.
+Once it is on, the heroes the other side has taken are shown on the pick card, each with your own wins and losses against it once you have met it three times, and one you have won 35% or less against is called out. That record is shown, never scored. Each hero you might take is also weighed against them — a line like `+4% against their picks`. That weighing is deliberately gentle: OpenDota's record of two heroes meeting is a hundred-odd games measured across every position, so it orders heroes that are otherwise level rather than choosing one for you.
 
 It recognises the portraits by their colours, against the art from your own Dota install, so an Arcana, a persona or an alternate style is read as the hero it is. It says nothing rather than guessing: an unpicked slot, a hero it isn't sure of, or the same hero seemingly in two places are all left blank, and a hero has to be read the same way twice before it is believed. Measured over three drafts, all ten heroes were read within two to three readings, none wrongly.
 
@@ -104,9 +105,19 @@ It needs the game drawn where a program can read it: on Linux that means an X11 
 - **Core items**: two items, your usual first big items on the hero if you have 3 or more matches with item data, otherwise the popular build's first mid- or late-game items costing 2,000 gold or more. The goal is the earliest OpenDota timing bucket that holds a tenth of games and wins at least as often as the item does overall, or a minute before your own median timing, whichever is later.
 - The item goal rule gives a heads-up 2 minutes before a goal, marks the item late a minute after it (unless you finished a different item of similar cost instead), and says how your timing went.
 
+## How habits are measured
+
+A habit that is a state you stay in — no TP scroll, items sitting in the stash, unspent gold — is measured by the game time you spent in it, shown as seconds in every 10 minutes. That number doesn't grow just because a game ran long, and it doesn't shrink when you set the warning to repeat less often or silence it. Habits that are events, such as deaths, are still counted. Matches from before this was measured keep their warning counts and are left out of the timed numbers rather than mixed in.
+
+The trainer also notes how long each warning took you to act on, and files each death under what was true at the time: on the enemy's side of the map, at night, without a TP scroll, holding 600 or more unreliable gold, or after 30:00 without buyback gold. Both go to the match review.
+
+In a support position the briefing gives targets for observer wards, sentries and stacks, a little above your usual over your parsed matches there, once you have three. Reviews can set weekly goals on them too.
+
 ## Weekly goals and break reminders
 
 Each match review sets one to three goals for the week from measurable metrics: last hits at a checkpoint, deaths, GPM, XPM, kills plus assists, or how often a habit's warning fired. After every real match the trainer says which goals you met, and a goal is done after five matches that meet it. The briefing, Live page and Stats page show progress.
+
+After every fifth real match in a position the trainer says what has moved since the five before — last hits at 10:00, deaths or GPM — when something has. The Live page also sums up the sitting you are in: games, wins and losses, MMR and deaths a game.
 
 After two losses in a row, three of the last four games lost, or an MMR drop of 50 or more within a session (matches less than 90 minutes apart), the trainer suggests a break. If you queue again within 10 minutes, it gives one calm-down reminder at the start. Turn this off under Settings › Break reminders.
 

@@ -22,6 +22,7 @@ const (
 	hotkeyHUD = iota + 1
 	hotkeyEdit
 	hotkeyDashboard
+	hotkeyAsk
 	// hotkeyPosition+0..4 pick positions 1 to 5; they're only registered while the HUD asks.
 	hotkeyPosition
 )
@@ -124,7 +125,7 @@ func Run(ctx context.Context, o Options) error {
 // registerHotkeys swaps the registered shortcuts for hk and tells the trainer which ones
 // another program already uses, so the dashboard can say so.
 func (u *ui) registerHotkeys(hk config.HotkeySettings) {
-	for id := hotkeyHUD; id <= hotkeyDashboard; id++ {
+	for id := hotkeyHUD; id <= hotkeyAsk; id++ {
 		pUnregisterHotKey.Call(u.hwnd, uintptr(id))
 	}
 	u.hotkeys = hk
@@ -137,6 +138,7 @@ func (u *ui) registerHotkeys(hk config.HotkeySettings) {
 		{hotkeyHUD, "hud_toggle", hk.HUDToggle},
 		{hotkeyEdit, "hud_edit", hk.HUDEdit},
 		{hotkeyDashboard, "dashboard", hk.Dashboard},
+		{hotkeyAsk, "ask", hk.Ask},
 	} {
 		h, err := hotkey.Parse(k.combo)
 		if err != nil {
@@ -273,6 +275,8 @@ func wndProc(hwnd, message, wParam, lParam uintptr) uintptr {
 			u.setEditing(!u.editing)
 		case hotkeyDashboard:
 			OpenDashboard(u.opts.URL+"/", u.dashboardWindow)
+		case hotkeyAsk:
+			askCoach(u.api, u.log)
 		default:
 			if i := int(wParam) - hotkeyPosition; i >= 0 && i < len(dota.Roles) {
 				u.pickPosition(i)

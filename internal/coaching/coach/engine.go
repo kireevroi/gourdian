@@ -48,6 +48,9 @@ type Rule struct {
 	Habit    string   `json:"habit,omitempty"`
 	Roles    []string `json:"roles,omitempty"`
 	Custom   bool     `json:"custom,omitempty"`
+	// Timed marks a habit that is a state the player stays in, such as carrying no TP scroll,
+	// so it is measured in time; the others are things that happen, and are counted.
+	Timed bool `json:"timed,omitempty"`
 	// Spec is set for rules made of When/If/Then cards, which the dashboard can edit.
 	Spec *RuleSpec `json:"spec,omitempty"`
 	// english is the shipped English alert of a built-in rule, for spoken fallback.
@@ -419,28 +422,31 @@ func (e *Engine) finish(result string) *model.MatchSummary {
 		source = model.SourcePractice
 	}
 	return &model.MatchSummary{
-		MatchID:     m.id,
-		Source:      source,
-		HeroID:      s.Hero.ID,
-		Hero:        e.heroName(s.Hero),
-		Role:        m.role,
-		Team:        m.team,
-		Result:      result,
-		EndedAt:     e.now(),
-		DurationSec: s.Map.ClockTime,
-		Kills:       s.Player.Kills,
-		Deaths:      s.Player.Deaths,
-		Assists:     s.Player.Assists,
-		LastHits:    s.Player.LastHits,
-		Denies:      s.Player.Denies,
-		GPM:         s.Player.GPM,
-		XPM:         s.Player.XPM,
-		LastHitsAt:  m.lhAt,
-		DeathClocks: m.deaths,
-		TipCounts:   m.counts,
-		Simulated:   simulated,
-		Items:       e.matchItems(m, s.Hero),
-		Resumed:     m.resumed,
+		MatchID:       m.id,
+		Source:        source,
+		HeroID:        s.Hero.ID,
+		Hero:          e.heroName(s.Hero),
+		Role:          m.role,
+		Team:          m.team,
+		Result:        result,
+		EndedAt:       e.now(),
+		DurationSec:   s.Map.ClockTime,
+		Kills:         s.Player.Kills,
+		Deaths:        s.Player.Deaths,
+		Assists:       s.Player.Assists,
+		LastHits:      s.Player.LastHits,
+		Denies:        s.Player.Denies,
+		GPM:           s.Player.GPM,
+		XPM:           s.Player.XPM,
+		LastHitsAt:    m.lhAt,
+		DeathClocks:   m.deaths,
+		TipCounts:     m.counts,
+		HabitSeconds:  m.habitSecs,
+		DeathKinds:    m.deathKinds,
+		HabitResponse: m.responseTimes(),
+		Simulated:     simulated,
+		Items:         e.matchItems(m, s.Hero),
+		Resumed:       m.resumed,
 	}
 }
 
@@ -498,17 +504,22 @@ type match struct {
 	since  map[string]int
 	events map[string]bool
 
-	lhAt   map[string]int
-	deaths []int
+	lhAt       map[string]int
+	deaths     []int
+	deathKinds map[string]int
 	// unreliable is the unreliable gold the last time the hero had health. Dota can take the
 	// death's share an update before it reports the hero dead.
 	unreliable int
 
-	specTrue  map[string]bool // custom "becomes true" rules: whether conditions held last update
-	newEvents []string        // GSI event types first seen in this update
-	eventAt   map[string]int  // clock at which each rule event last happened
-	ruleFires map[string]int  // how often each rule has fired this match
-	hurtAt    int             // clock when the hero last took a real chunk of damage
+	specTrue  map[string]bool  // custom "becomes true" rules: whether conditions held last update
+	newEvents []string         // GSI event types first seen in this update
+	eventAt   map[string]int   // clock at which each rule event last happened
+	ruleFires map[string]int   // how often each rule has fired this match
+	habitSecs map[string]int   // game seconds spent in each habit's state
+	habitAt   map[string]int   // clock of the last update a habit's state held
+	warnedAt  map[string]int   // clock a habit's warning was given, until its state clears
+	responses map[string][]int // seconds from each warning to the state clearing
+	hurtAt    int              // clock when the hero last took a real chunk of damage
 	buildings []buildingSample
 	itemSeen  map[string]int // first game clock each item was held; -1 if already held when first seen
 	observed  bool
@@ -537,7 +548,9 @@ func newMatch(gsiID string, now time.Time) *match {
 		counts: map[string]int{},
 		since:  map[string]int{},
 		events: map[string]bool{}, eventAt: map[string]int{}, ruleFires: map[string]int{},
-		lhAt: map[string]int{},
+		habitSecs: map[string]int{}, habitAt: map[string]int{},
+		warnedAt: map[string]int{}, responses: map[string][]int{},
+		lhAt: map[string]int{}, deathKinds: map[string]int{},
 
 		specTrue: map[string]bool{},
 
@@ -574,6 +587,9 @@ func (m *match) observe(s, prev *gsi.State, t dota.Timings) {
 	}
 	if prev != nil && died(prev, s) {
 		m.deaths = append(m.deaths, clock)
+		for _, kind := range deathKinds(prev, s, m.unreliable) {
+			m.deathKinds[kind]++
+		}
 	}
 	if s.Hero.Alive && s.Hero.Health > 0 {
 		m.unreliable = s.Player.Gold - s.Player.GoldReliable
@@ -623,6 +639,75 @@ func (m *match) observe(s, prev *gsi.State, t dota.Timings) {
 			}
 		}
 	}
+}
+
+// habitGap is the longest stretch between two updates that still counts as time in a habit's
+// state; Dota posts about twice a second, so more than this is a pause, a death or a reconnect.
+const habitGap = 5
+
+// spend counts the game time a habit's state has held, which is what the habit costs however
+// often its warning is set to repeat.
+func (m *match) spend(rule string, held bool, clock int, alive bool) {
+	last, was := m.habitAt[rule]
+	if !held {
+		delete(m.habitAt, rule)
+		// A state that ends because the hero died wasn't fixed, so it says nothing about how
+		// fast the player acts on a warning.
+		if at, warned := m.warnedAt[rule]; warned {
+			delete(m.warnedAt, rule)
+			if alive {
+				m.responses[rule] = append(m.responses[rule], clock-at)
+			}
+		}
+		return
+	}
+	if was && clock > last && clock-last <= habitGap {
+		m.habitSecs[rule] += clock - last
+	}
+	m.habitAt[rule] = clock
+}
+
+const (
+	// riverMargin keeps a death in the river itself from counting as on the enemy's side. The
+	// river runs along x + y = 0, with the Radiant base where both are negative.
+	riverMargin   = 1500
+	deathGold     = 600
+	buybackMatter = 1800
+)
+
+// deathKinds says what was true when the hero died, from the last update it was alive in and
+// the unreliable gold it held then; these are the things the player could have done otherwise.
+func deathKinds(prev, s *gsi.State, unreliable int) []string {
+	var kinds []string
+	across := s.Hero.XPos + s.Hero.YPos
+	if s.Player.TeamName == "dire" {
+		across = -across
+	}
+	if across > riverMargin {
+		kinds = append(kinds, model.DeathEnemySide)
+	}
+	if !s.Map.Daytime {
+		kinds = append(kinds, model.DeathNight)
+	}
+	if prev.Teleport().Empty() {
+		kinds = append(kinds, model.DeathNoTP)
+	}
+	if unreliable >= deathGold {
+		kinds = append(kinds, model.DeathWithGold)
+	}
+	if s.Map.ClockTime >= buybackMatter && prev.Hero.BuybackCooldown == 0 && prev.Player.Gold < prev.Hero.BuybackCost {
+		kinds = append(kinds, model.DeathNoBuyback)
+	}
+	return kinds
+}
+
+// responseTimes is the usual time from a habit's warning to its state clearing, by rule.
+func (m *match) responseTimes() map[string]int {
+	out := make(map[string]int, len(m.responses))
+	for rule, took := range m.responses {
+		out[rule] = dota.Median(took)
+	}
+	return out
 }
 
 const once = -1

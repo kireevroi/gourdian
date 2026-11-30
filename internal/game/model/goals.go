@@ -21,11 +21,14 @@ type Goal struct {
 // GoalsDone is how many matches meeting a goal complete it for the week.
 const GoalsDone = 5
 
-// GoalMetrics describes the fixed metrics; "mistakes_<rule id>" counts a habit's warnings.
+// GoalMetrics describes the fixed metrics; "mistakes_<rule id>" counts a habit's warnings and
+// "habit_<rule id>" is the seconds per ten minutes spent in its state.
 var GoalMetrics = map[string]string{
 	"lh_5": "last hits at 5:00", "lh_10": "last hits at 10:00", "lh_15": "last hits at 15:00", "lh_20": "last hits at 20:00",
 	"deaths": "deaths in the match", "gpm": "gold per minute", "xpm": "experience per minute",
 	"kills_assists": "kills plus assists",
+	// A support's work, which only a parsed replay counts.
+	"obs_placed": "observer wards placed", "sen_placed": "sentry wards placed", "camps_stacked": "camps stacked",
 }
 
 // Week names the ISO week a time falls in.
@@ -48,6 +51,14 @@ func MetricValue(m MatchSummary, metric string) (float64, bool) {
 		return float64(m.XPM), m.XPM > 0
 	case metric == "kills_assists":
 		return float64(m.Kills + m.Assists), true
+	case metric == "obs_placed":
+		return float64(m.ObsPlaced), m.Parsed
+	case metric == "sen_placed":
+		return float64(m.SenPlaced), m.Parsed
+	case metric == "camps_stacked":
+		return float64(m.CampsStacked), m.Parsed
+	case strings.HasPrefix(metric, "habit_"):
+		return m.HabitPer10(strings.TrimPrefix(metric, "habit_"))
 	case strings.HasPrefix(metric, "mistakes_"):
 		// Only live matches have warnings; imported ones would always count as clean.
 		return float64(m.TipCounts[strings.TrimPrefix(metric, "mistakes_")]), m.Source == SourceLive

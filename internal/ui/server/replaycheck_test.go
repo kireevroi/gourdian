@@ -126,7 +126,7 @@ func askAt(t *testing.T, e *coach.Engine, data *opendota.Client, set config.Sett
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		tips, err := prompts.Suggest(ctx, p, config.AIChoice{Provider: "claude", Model: "sonnet", Effort: "low"}, config.AISettings{}, os.Getenv("LANGUAGE_CODE"), prompt)
+		tips, err := prompts.Suggest(ctx, p, config.AIChoice{Provider: "claude", Model: "sonnet", Effort: "low"}, config.AISettings{}, os.Getenv("LANGUAGE_CODE"), prompt, false)
 		t.Logf("coach: %q (err %v)", tips, err)
 	}
 }

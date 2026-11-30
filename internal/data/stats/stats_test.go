@@ -143,6 +143,11 @@ func TestTimelineTipsAndMMR(t *testing.T) {
 	if len(timeline) != 2 || timeline[1].LastHits != 17 || !timeline[0].Alive {
 		t.Fatalf("timeline = %+v", timeline)
 	}
+	st.AppendSamples([]model.Sample{{MatchID: "2", Clock: 60, LastHits: 3}})
+	one, err := st.MatchTimeline("1")
+	if err != nil || len(one) != 2 || one[0].Clock != 60 || one[1].LastHits != 17 {
+		t.Fatalf("MatchTimeline(1) = %+v, %v", one, err)
+	}
 	mmr, _ := st.MMR()
 	if len(mmr) != 1 || mmr[0].MMR != 2450 || mmr[0].Note != "after placement" {
 		t.Fatalf("mmr = %+v", mmr)
@@ -331,7 +336,7 @@ func TestMatchKeepsEveryField(t *testing.T) {
 		EndedAt: time.Date(2026, 9, 19, 20, 0, 0, 0, time.UTC), DurationSec: 2400, Kills: 3, Deaths: 4, Assists: 20,
 		LastHits: 40, Denies: 5, GPM: 300, XPM: 400, LastHitsAt: map[string]int{"10:00": 12}, DeathClocks: []int{300, 900},
 		LastHitsByMinute: []int{0, 4, 9},
-		TipCounts:        map[string]int{"no_tp": 2}, RankTier: 45, GameMode: model.GameModeTurbo, Simulated: true, Ranked: true, Source: model.SourcePractice,
+		TipCounts:        map[string]int{"no_tp": 2}, HabitSeconds: map[string]int{"no_tp": 95}, HabitResponse: map[string]int{"no_tp": 40}, DeathKinds: map[string]int{"night": 2}, RankTier: 45, GameMode: model.GameModeTurbo, Simulated: true, Ranked: true, Source: model.SourcePractice,
 		Parsed: true, LaneRole: 3, NetWorth: 9000, HeroDamage: 12000, TowerDamage: 500, ObsPlaced: 8, SenPlaced: 6,
 		CampsStacked: 4, TeamfightParticipation: 0.75, GPMPct: 0.4, LHPct: 0.3, HeroDamagePct: 0.2,
 		EnemyHeroes: []string{"Axe", "Lina"}}
@@ -546,18 +551,18 @@ func TestAnOlderDataFileStillOpens(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Put the file back the way 1.7 left it, two migrations ago: no game_mode and no last-hit
-	// curve, so both columns are added to a file that already has rows.
+	// Put the file back the way 1.7 left it, six migrations ago: no game_mode, no last-hit
+	// curve, no habit times, response times or death kinds, so every one of those columns are added to a file that already has rows.
 	db, err := sql.Open("sqlite", filepath.Join(dir, DataFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, column := range []string{"game_mode", "last_hits_by_minute"} {
+	for _, column := range []string{"game_mode", "last_hits_by_minute", "habit_seconds", "habit_response", "death_kinds"} {
 		if _, err := db.Exec(`ALTER TABLE matches DROP COLUMN ` + column); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, len(migrations)-2)); err != nil {
+	if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, len(migrations)-6)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -572,6 +577,18 @@ func TestAnOlderDataFileStillOpens(t *testing.T) {
 	matches, err := st.Matches()
 	if err != nil {
 		t.Fatalf("reading an upgraded data file: %v", err)
+	}
+	// The file as it was is kept, in case the upgrade is one the player wants to undo.
+	old, err := sql.Open("sqlite", filepath.Join(dir, DataFile+BackupSuffix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	var kept, hasNew int
+	old.QueryRow(`SELECT COUNT(*) FROM matches`).Scan(&kept)
+	old.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('matches') WHERE name = 'game_mode'`).Scan(&hasNew)
+	if kept != 1 || hasNew != 0 {
+		t.Errorf("the copy made before the upgrade holds %d matches and game_mode=%d, want the old file", kept, hasNew)
 	}
 	if len(matches) != 1 {
 		t.Fatalf("got %d matches back, want the one that was there", len(matches))
@@ -621,5 +638,28 @@ func TestCSVCellsNeverRunAsFormulas(t *testing.T) {
 		if got := cell(in); got != want {
 			t.Errorf("cell(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// Clearing out old detail takes the samples and tips of old matches and nothing else.
+func TestPruneDetailKeepsTheMatchesAndRecentDetail(t *testing.T) {
+	st := openTest(t, t.TempDir())
+	now := time.Now()
+	for id, ended := range map[string]time.Time{"old": now.AddDate(-2, 0, 0), "new": now.Add(-time.Hour)} {
+		if err := st.AppendMatch(model.MatchSummary{MatchID: id, Hero: "Lion", Result: "win", Source: model.SourceLive, EndedAt: ended}); err != nil {
+			t.Fatal(err)
+		}
+		st.AppendSamples([]model.Sample{{MatchID: id, Clock: 60}, {MatchID: id, Clock: 120}})
+		st.AppendTips([]model.TipRecord{{At: ended, MatchID: id, Rule: "no_tp", Text: "Buy a TP"}})
+	}
+	gone, err := st.PruneDetail(now.AddDate(0, -12, 0))
+	if err != nil || gone != 3 {
+		t.Fatalf("pruned %d rows, %v; want the old match's 2 samples and 1 tip", gone, err)
+	}
+	matches, _ := st.Matches()
+	timeline, _ := st.Timeline()
+	tips, _ := st.Tips()
+	if len(matches) != 2 || len(timeline) != 2 || timeline[0].MatchID != "new" || len(tips) != 1 || tips[0].MatchID != "new" {
+		t.Errorf("after pruning: %d matches, timeline %+v, tips %+v", len(matches), timeline, tips)
 	}
 }

@@ -18,8 +18,13 @@ import (
 func (s *Server) goalMetrics() map[string]string {
 	metrics := maps.Clone(model.GoalMetrics)
 	for _, r := range s.engine.Rules() {
-		if r.Habit != "" {
-			metrics["mistakes_"+r.ID] = "times warned about: " + r.Habit
+		switch {
+		case r.Habit == "":
+		case r.Timed:
+			// Time in the state, which a goal can't be met on by turning the warning down.
+			metrics["habit_"+r.ID] = "seconds in every 10 minutes spent: " + r.Habit
+		default:
+			metrics["mistakes_"+r.ID] = "times it happened: " + r.Habit
 		}
 	}
 	return metrics

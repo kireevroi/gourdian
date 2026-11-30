@@ -118,3 +118,27 @@ func TestAHabitThatNeverFiresIsNotSuggested(t *testing.T) {
 		t.Fatalf("the habits are still offered: %+v", v.Choices)
 	}
 }
+
+// A timed habit is scored by the share of the game spent in it, so a long game with the same
+// lapse rate reads the same as a short one, and matches from before it was measured are left out.
+func TestATimedHabitIsScoredByTimeNotWarnings(t *testing.T) {
+	timed := []coach.Rule{{ID: "no_tp", Label: "No TP scroll", Habit: "tp", Timed: true}, {ID: "death", Label: "Deaths", Habit: "deaths"}}
+	recent := played("short", "long", "old")
+	recent[0].DurationSec, recent[0].HabitSeconds = 1200, map[string]int{"no_tp": 60}
+	recent[1].DurationSec, recent[1].HabitSeconds = 3600, map[string]int{"no_tp": 180}
+	fires := map[string]map[string]int{"no_tp": {"short": 1, "long": 6, "old": 9}, "death": {"short": 4, "long": 8, "old": 6}}
+
+	v := Score(timed, recent, fires, "no_tp")
+	if !v.Timed || v.Average != 30 || len(v.Recent) != 2 || v.Recent[0].Count != 30 || v.Recent[1].Count != 30 {
+		t.Fatalf("drill = %+v, want 30 seconds in every ten minutes in both measured matches", v)
+	}
+	for _, c := range v.Choices {
+		if c.Rule == "death" && (c.Timed || c.Average != 6) {
+			t.Errorf("deaths = %+v, want counted, 6 a match", c)
+		}
+	}
+	// Until a match has measured it, the warnings are all there is.
+	if v := Score(timed, played("a", "b"), map[string]map[string]int{"no_tp": {"a": 2, "b": 4}}, "no_tp"); v.Timed || v.Average != 3 {
+		t.Errorf("with nothing measured the drill = %+v, want 3 warnings a match", v)
+	}
+}

@@ -519,3 +519,26 @@ func TestAHardCounterEarnsAStrangerItsPlace(t *testing.T) {
 		t.Errorf("the reason doesn't name who he counters: %q", b.Fresh[0].Why)
 	}
 }
+
+// The player's own record against a hero is shown beside it, and a hero that keeps beating
+// them is called out; one met too seldom gets neither.
+func TestTheBoardShowsYourRecordAgainstTheirHeroes(t *testing.T) {
+	history := games(1, "Mine", 6, 1, time.Hour)
+	for i := range history {
+		history[i].EnemyHeroes = []string{"Sniper", "Axe"}
+	}
+	history[5].EnemyHeroes = []string{"Sniper"}
+	in := Input{Role: dota.Mid, History: history, Enemies: []int{35, 2, 26},
+		Heroes: []opendota.HeroInfo{{ID: 35, LocalizedName: "Sniper"}, {ID: 2, LocalizedName: "Axe"}, {ID: 26, LocalizedName: "Lion"}}}
+	b := Rank(in, now)
+	sniper, _ := find(b.Enemies, "Sniper")
+	if sniper.Games != 6 || sniper.Wins != 1 {
+		t.Fatalf("against Sniper = %d games, %d won, want 1 of 6", sniper.Games, sniper.Wins)
+	}
+	if lion, _ := find(b.Enemies, "Lion"); lion.Games != 0 {
+		t.Errorf("a record against a hero never met: %+v", lion)
+	}
+	if !slices.Contains(b.Notes, "You have lost 5 of 6 against Sniper") {
+		t.Errorf("notes = %q, want the hero that keeps winning called out", b.Notes)
+	}
+}
