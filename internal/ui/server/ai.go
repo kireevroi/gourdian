@@ -15,6 +15,7 @@ import (
 	"gourdian/internal/ai/prompts"
 	"gourdian/internal/coaching/coach"
 	"gourdian/internal/data/ingest"
+	"gourdian/internal/game/dota"
 	"gourdian/internal/game/gsi"
 	"gourdian/internal/game/model"
 	"gourdian/internal/sys/config"
@@ -50,6 +51,28 @@ type aiState struct {
 	matchID string
 	asked   bool
 	lastAsk int
+	// asks is the requests made on the trainer's own initiative this match, which the cap is on.
+	asks int
+
+	usage aiUsage
+}
+
+// aiUsage counts the requests sent to the AI coach since the trainer started, so a player
+// paying per request can see what it has asked for.
+type aiUsage struct {
+	live, drafts, reviews, thisMatch atomic.Int64
+}
+
+// aiUsageView is the count as the dashboard shows it.
+type aiUsageView struct {
+	Live      int64 `json:"live"`
+	Drafts    int64 `json:"drafts"`
+	Reviews   int64 `json:"reviews"`
+	ThisMatch int64 `json:"this_match"`
+}
+
+func (u *aiUsage) view() aiUsageView {
+	return aiUsageView{Live: u.live.Load(), Drafts: u.drafts.Load(), Reviews: u.reviews.Load(), ThisMatch: u.thisMatch.Load()}
 }
 
 func (s *Server) maybeAskAI(st *gsi.State, matchID string, res coach.Result, set config.Settings) {
@@ -59,30 +82,40 @@ func (s *Server) maybeAskAI(st *gsi.State, matchID string, res coach.Result, set
 	if s.ai.noticePending.Load() {
 		s.noticeAIProblem()
 	}
-	clock := st.Map.ClockTime
 	died := slices.ContainsFunc(res.Tips, func(t coach.Tip) bool { return t.Rule == "death" })
-
-	ready := s.providers.Ready()
-	a := &s.ai
-	a.mu.Lock()
-	if a.matchID != matchID {
-		a.matchID, a.asked, a.lastAsk = matchID, false, 0
+	reason, capped := s.ai.due(matchID, st.Map.ClockTime, died, s.providers.Ready(), set.AI)
+	if capped {
+		s.log.Info("the AI coach has reached its cap for this match; it now answers only when asked", "cap", set.AI.MaxPerMatch)
 	}
-	var reason string
+	if reason != "" {
+		s.askAI(reason, matchID, set, true)
+	}
+}
+
+// due says why the coach should be asked now, or "" when it shouldn't, and counts the ask
+// against the match's cap; capped is true on the ask that reaches it.
+func (a *aiState) due(matchID string, clock int, died, ready bool, set config.AISettings) (reason string, capped bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.matchID != matchID {
+		a.matchID, a.asked, a.lastAsk, a.asks = matchID, false, 0, 0
+		a.usage.thisMatch.Store(0)
+	}
+	limit := set.MaxPerMatch
 	switch {
 	case !ready || a.busy.Load():
+	case limit > 0 && a.asks >= limit:
 	case died && (!a.asked || clock-a.lastAsk >= aiDeathSpacing):
 		reason = "the player just died, so they have time to listen and shop"
-	case clock >= aiFirstAsk && (!a.asked || clock-a.lastAsk >= set.AI.Interval):
+	case clock >= aiFirstAsk && (!a.asked || clock-a.lastAsk >= set.Interval):
 		reason = "regular check-in"
 	}
 	if reason != "" {
 		a.asked, a.lastAsk = true, clock
+		a.asks++
+		capped = a.asks == limit
 	}
-	a.mu.Unlock()
-	if reason != "" {
-		s.askAI(reason, matchID, set, true)
-	}
+	return reason, capped
 }
 
 // askAI drops live answers that arrive after the match ended; answers the player asked for are always shown.
@@ -91,7 +124,10 @@ func (s *Server) askAI(reason, matchID string, set config.Settings, live bool) b
 	if !ok || !s.ai.busy.CompareAndSwap(false, true) {
 		return false
 	}
-	prompt := prompts.Prompt(s.aiInput(reason, matchID, set))
+	in := s.aiInput(reason, matchID, set)
+	prompt := prompts.Prompt(in)
+	s.ai.usage.live.Add(1)
+	s.ai.usage.thisMatch.Add(1)
 	s.hub.publish("ai_status", "thinking")
 	s.bg.Go(func(ctx context.Context) {
 		defer s.ai.busy.Store(false)
@@ -99,7 +135,7 @@ func (s *Server) askAI(reason, matchID string, set config.Settings, live bool) b
 		ctx, cancel := context.WithTimeout(ctx, aiTimeout)
 		defer cancel()
 		started := time.Now()
-		suggestions, err := prompts.Suggest(ctx, provider, choice, set.AI, set.Language, prompt)
+		suggestions, err := prompts.Suggest(ctx, provider, choice, set.AI, set.Language, prompt, len(in.Enemies) > 0)
 		if err != nil {
 			s.log.Warn("AI coach failed", "provider", provider.Info().ID, "err", err)
 			s.providers.Failed(provider, err)
@@ -131,7 +167,11 @@ func (s *Server) aiContext(set config.Settings) prompts.Context {
 		c.History = prompts.History{Matches: sum.Sample, WinRate: sum.WinRate, AvgDeaths: sum.AvgDeaths,
 			AvgGPM: sum.AvgGPM, AvgLH10: sum.AvgLH10}
 		for _, h := range sum.Habits {
-			c.History.Habits = append(c.History.Habits, fmt.Sprintf("%s %.1f", h.Label, h.PerMatch))
+			if h.Timed {
+				c.History.Habits = append(c.History.Habits, fmt.Sprintf("%s %.0fs in every 10 minutes", h.Label, h.PerMatch))
+			} else {
+				c.History.Habits = append(c.History.Habits, fmt.Sprintf("%s %.1f a match", h.Label, h.PerMatch))
+			}
 		}
 	}
 	c.MMR, _ = s.stats.MMR()
@@ -162,11 +202,11 @@ func (s *Server) heroFacts(heroID int, role string, owned []string) *prompts.Her
 }
 
 func (s *Server) matchTimeline(matchID string) []model.Sample {
-	timeline, err := s.stats.Timeline()
+	timeline, err := s.stats.MatchTimeline(matchID)
 	if err != nil {
 		return nil
 	}
-	return slices.DeleteFunc(timeline, func(x model.Sample) bool { return x.MatchID != matchID })
+	return timeline
 }
 
 func (s *Server) aiInput(reason, matchID string, set config.Settings) prompts.Input {
@@ -184,7 +224,7 @@ func (s *Server) aiInput(reason, matchID string, set config.Settings) prompts.In
 		}
 		ctx.Hero = s.heroFacts(snap.Hero.ID, set.Role, owned)
 	}
-	return prompts.Input{
+	in := prompts.Input{
 		Context:  ctx,
 		Reason:   reason,
 		Role:     set.Role,
@@ -194,10 +234,15 @@ func (s *Server) aiInput(reason, matchID string, set config.Settings) prompts.In
 		Timeline: s.matchTimeline(matchID),
 		Timings:  set.Timings,
 	}
+	if snap.Hero != nil && snap.InMatch {
+		in.Allies, in.Enemies = s.lineupNames(matchID, snap.Hero.ID)
+	}
+	return in
 }
 
 // reviewMatch skips simulated and practice matches unless forced, so they don't spend subscription usage.
-func (s *Server) reviewMatch(m model.MatchSummary, set config.Settings, force bool, detail *ingest.Detail) bool {
+// done, if set, runs once a review that was started has finished, whether or not it was written.
+func (s *Server) reviewMatch(m model.MatchSummary, set config.Settings, force bool, detail *ingest.Detail, done func()) bool {
 	provider, choice, ok := s.providers.Pick(set.AI.Reviews, set.AI)
 	if !ok || !force && (!set.AI.Review || !m.Real()) {
 		return false
@@ -213,6 +258,19 @@ func (s *Server) reviewMatch(m model.MatchSummary, set config.Settings, force bo
 		}
 	}
 	slices.Sort(warnings)
+	var habitTimes []string
+	for rule, secs := range m.HabitSeconds {
+		label, ok := labels[rule]
+		if !ok || secs == 0 {
+			continue
+		}
+		line := fmt.Sprintf("%s for %s of the match", label, dota.Clock(secs))
+		if took, ok := m.HabitResponse[rule]; ok {
+			line += fmt.Sprintf(", fixed %ds after the warning", took)
+		}
+		habitTimes = append(habitTimes, line)
+	}
+	slices.Sort(habitTimes)
 	metrics := s.goalMetrics()
 	reviewCtx := s.aiContext(set)
 	reviewCtx.Hero = s.heroFacts(m.HeroID, reviewRole(m, set), nil)
@@ -222,13 +280,18 @@ func (s *Server) reviewMatch(m model.MatchSummary, set config.Settings, force bo
 		Targets:   s.targets.TargetsFor(m.HeroID, m.Role).LastHitMap(),
 		Timeline:  s.matchTimeline(m.MatchID),
 		Warnings:  warnings,
+		Habits:    habitTimes,
 		Detail:    detail,
 		Metrics:   metrics,
 		WeekGoals: s.weekProgress(time.Now()),
 		LastFocus: s.lastFocusFor(reviewRole(m, set), m.HeroID),
 	})
+	s.ai.usage.reviews.Add(1)
 	s.hub.publish("review_status", reviewStatus{Text: provider.Info().Name + " is writing your match review…", MatchID: m.MatchID})
 	s.bg.Go(func(ctx context.Context) {
+		if done != nil {
+			defer done()
+		}
 		ctx, cancel := context.WithTimeout(ctx, reviewTimeout)
 		defer cancel()
 		r, err := prompts.RequestReview(ctx, provider, choice, set.AI, set.Language, prompt, slices.Sorted(maps.Keys(metrics)))
@@ -301,7 +364,7 @@ func (s *Server) handleReviewMatch(w http.ResponseWriter, r *http.Request) {
 			detail, _ = s.matches.Enrich(ctx, m, s.cfg.Settings().AccountID, nil)
 			cancel()
 		}
-		if !s.reviewMatch(m, s.cfg.Settings(), true, detail) {
+		if !s.reviewMatch(m, s.cfg.Settings(), true, detail, nil) {
 			s.reviewFailed(id)
 		}
 	})
@@ -333,6 +396,7 @@ func (s *Server) askDraft(set config.Settings, forced bool) bool {
 		return false
 	}
 	prompt := prompts.DraftPrompt(prompts.DraftInput{Context: s.aiContext(set), Role: set.Role, Board: snap.Picks})
+	s.ai.usage.drafts.Add(1)
 	s.hub.publish("ai_status", "thinking")
 	s.bg.Go(func(ctx context.Context) {
 		// Deferred first to run after busy clears: the new position's question was refused.

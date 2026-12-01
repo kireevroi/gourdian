@@ -171,9 +171,19 @@ func appendSamples(q execer, samples []model.Sample) error {
 	return nil
 }
 
+const sampleSelect = `SELECT match_id, clock, gold, gpm, xpm, last_hits, denies, kills, deaths, assists, level, alive FROM samples `
+
 func (s *Store) Timeline() ([]model.Sample, error) {
-	rows, err := s.db.Query(`SELECT match_id, clock, gold, gpm, xpm, last_hits, denies, kills, deaths, assists, level, alive
-		FROM samples ORDER BY match_id, clock`)
+	return s.querySamples(`ORDER BY match_id, clock`)
+}
+
+// MatchTimeline is one match's samples, oldest first, without reading every other match's.
+func (s *Store) MatchTimeline(matchID string) ([]model.Sample, error) {
+	return s.querySamples(`WHERE match_id = ? ORDER BY clock`, matchID)
+}
+
+func (s *Store) querySamples(where string, args ...any) ([]model.Sample, error) {
+	rows, err := s.db.Query(sampleSelect+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -327,20 +337,29 @@ func (s *Store) MMR() ([]model.MMREntry, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) AppendReview(r model.Review) error { return appendReview(s.db, r) }
+// AppendReview saves a match's review in place of any it already had, so writing one again, or
+// the AI coach reviewing a match the trainer had to review itself, doesn't leave two.
+func (s *Store) AppendReview(r model.Review) error {
+	return s.tx(func(tx *sql.Tx) error { return appendReview(tx, r) })
+}
 
 func appendReview(q execer, r model.Review) error {
-	_, err := q.Exec(`INSERT INTO reviews (date, match_id, hero, hero_id, role, result, summary, strengths, improve, next_game_focus, followed_focus)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	if r.MatchID != "" {
+		if _, err := q.Exec(`DELETE FROM reviews WHERE match_id = ?`, r.MatchID); err != nil {
+			return err
+		}
+	}
+	_, err := q.Exec(`INSERT INTO reviews (date, match_id, hero, hero_id, role, result, summary, strengths, improve, next_game_focus, followed_focus, local)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		timeValue(r.Date), r.MatchID, r.Hero, r.HeroID, r.Role, r.Result, r.Summary,
-		jsonValue(r.Strengths), jsonValue(r.Improve), r.NextGameFocus, r.FollowedFocus)
+		jsonValue(r.Strengths), jsonValue(r.Improve), r.NextGameFocus, r.FollowedFocus, boolInt(r.Local))
 	return err
 }
 
 // Reviews returns every post-match review, oldest first.
 func (s *Store) Reviews() ([]model.Review, error) {
 	rows, err := s.db.Query(`SELECT date, match_id, hero, hero_id, role, result, summary, strengths, improve, next_game_focus,
-		COALESCE(followed_focus, '') FROM reviews ORDER BY julianday(date), rowid`)
+		COALESCE(followed_focus, ''), local FROM reviews ORDER BY julianday(date), rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -350,7 +369,7 @@ func (s *Store) Reviews() ([]model.Review, error) {
 		var r model.Review
 		var date, strengths, improve string
 		if err := rows.Scan(&date, &r.MatchID, &r.Hero, &r.HeroID, &r.Role, &r.Result, &r.Summary,
-			&strengths, &improve, &r.NextGameFocus, &r.FollowedFocus); err != nil {
+			&strengths, &improve, &r.NextGameFocus, &r.FollowedFocus, boolCol{&r.Local}); err != nil {
 			return nil, err
 		}
 		r.Date = parseTime(date)
@@ -536,6 +555,26 @@ func (s *Store) UsualRole(heroID int, roles []string) (string, error) {
 		return "", nil
 	}
 	return role, err
+}
+
+// PruneDetail deletes the per-minute samples and the tips of matches that ended before the given
+// time, which is most of what the data file grows by, and says how many rows went. The matches,
+// their item timings and their reviews are kept, so trends and targets are untouched.
+func (s *Store) PruneDetail(before time.Time) (int64, error) {
+	var gone int64
+	err := s.tx(func(tx *sql.Tx) error {
+		for _, table := range []string{"samples", "tips"} {
+			res, err := tx.Exec(`DELETE FROM `+table+` WHERE match_id IN
+				(SELECT match_id FROM matches WHERE julianday(ended_at) < julianday(?))`, timeValue(before))
+			if err != nil {
+				return err
+			}
+			n, _ := res.RowsAffected()
+			gone += n
+		}
+		return nil
+	})
+	return gone, err
 }
 
 // HistoryVersion changes whenever a match is saved or changed, so what's worked out from the

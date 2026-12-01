@@ -307,3 +307,17 @@ func TestTheHeroesReadOffTheScreenAreShown(t *testing.T) {
 		}
 	}
 }
+
+func TestTheBriefingNamesTheOtherSide(t *testing.T) {
+	b := &coach.Briefing{Hero: "Invoker", Against: []coach.Opponent{{Name: "Sniper", Games: 5, Wins: 2}, {Name: "Lion", Games: 1, Wins: 1}}}
+	lines := briefingLines(b, wordsFor("en"))
+	if !slices.ContainsFunc(lines, func(l Line) bool { return l.Text == "Against: Sniper 2–3 · Lion" }) {
+		t.Errorf("briefing lines = %+v", lines)
+	}
+	b.Against = nil
+	for _, l := range briefingLines(b, wordsFor("en")) {
+		if strings.Contains(l.Text, "Against") {
+			t.Errorf("a line about the other side with nobody read: %q", l.Text)
+		}
+	}
+}

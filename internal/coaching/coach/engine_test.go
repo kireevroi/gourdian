@@ -435,3 +435,95 @@ func TestStashSpeaksAgainAfterItIsEmptied(t *testing.T) {
 		t.Fatalf("the same Blink back in the stash is the same reminder, got %+v", got)
 	}
 }
+
+// A habit is scored by the game time spent in its state, so asking for the warning less often
+// can't make the habit look better than it is.
+func TestHabitTimeDoesNotMoveWithTheRepeatSetting(t *testing.T) {
+	noTP := func(s *gsi.State) {
+		s.Items["teleport0"] = gsi.Item{Name: "empty"}
+		s.Player.Gold = 500
+	}
+	spent := func(cooldown int) (seconds, warnings int) {
+		e := newEngine(nil)
+		for _, r := range BuiltinRules("en") {
+			if r.ID == "no_tp" {
+				spec := *r.Spec
+				spec.Cooldown = cooldown
+				e.SetOverrides(map[string]RuleOverride{"no_tp": {Spec: &spec}})
+			}
+		}
+		for _, tip := range play(e, settings(dota.Carry), 600, 900, noTP) {
+			if tip.Rule == "no_tp" {
+				warnings++
+			}
+		}
+		return e.match.habitSecs["no_tp"], warnings
+	}
+	often, manyWarnings := spent(30)
+	seldom, fewWarnings := spent(240)
+	if manyWarnings <= fewWarnings {
+		t.Fatalf("the repeat setting didn't change the warnings: %d and %d", manyWarnings, fewWarnings)
+	}
+	if often != seldom || often < 200 {
+		t.Errorf("time without a TP scroll = %ds and %ds, want the same long stretch either way", often, seldom)
+	}
+	e := newEngine(nil)
+	play(e, settings(dota.Carry), 600, 900, nil)
+	if got := e.match.habitSecs["no_tp"]; got != 0 {
+		t.Errorf("%ds counted against a player who carried a TP scroll throughout", got)
+	}
+}
+
+// How fast a warning is acted on is the time from the warning to the state clearing; a state
+// that ends because the hero died was never fixed, so it isn't counted.
+func TestTheTimeToActOnAWarningIsMeasured(t *testing.T) {
+	e := newEngine(nil)
+	set := settings(dota.Carry)
+	noTP := func(s *gsi.State) {
+		s.Items["teleport0"] = gsi.Item{Name: "empty"}
+		s.Player.Gold = 500
+	}
+	warned := -1
+	for _, tip := range play(e, set, 600, 660, noTP) {
+		if tip.Rule == "no_tp" && warned < 0 {
+			warned = tip.Clock
+		}
+	}
+	if warned < 0 {
+		t.Fatal("no warning about the missing TP scroll")
+	}
+	play(e, set, 661, 670, nil)
+	if got := e.match.responseTimes()["no_tp"]; got != 661-warned {
+		t.Errorf("took %ds to buy the scroll, want %d", got, 661-warned)
+	}
+
+	e = newEngine(nil)
+	play(e, set, 600, 660, noTP)
+	play(e, set, 661, 670, func(s *gsi.State) {
+		noTP(s)
+		s.Hero.Alive = false
+	})
+	if got, ok := e.match.responseTimes()["no_tp"]; ok {
+		t.Errorf("dying counted as acting on the warning, in %ds", got)
+	}
+}
+
+// A death is filed under what was true when it happened, which is what a review can act on.
+func TestDeathsAreFiledByWhatWasTrue(t *testing.T) {
+	e := newEngine(nil)
+	set := settings(dota.Carry)
+	play(e, set, 600, 610, func(s *gsi.State) { s.Map.Daytime = true })
+	// Radiant, across the river, at night, with no scroll.
+	play(e, set, 611, 612, func(s *gsi.State) {
+		s.Hero.Alive, s.Hero.XPos, s.Hero.YPos = false, 3000, 2000
+		s.Items["teleport0"] = gsi.Item{Name: "empty"}
+	})
+	got := e.match.deathKinds
+	if got[model.DeathEnemySide] != 1 || got[model.DeathNight] != 1 || got[model.DeathNoBuyback] != 0 {
+		t.Errorf("death kinds = %v, want one on the enemy's side at night", got)
+	}
+	// The scroll was there in the last update the hero was alive, which is what counts.
+	if got[model.DeathNoTP] != 0 {
+		t.Errorf("a death with a TP scroll in hand was filed as without one: %v", got)
+	}
+}

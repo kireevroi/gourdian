@@ -117,7 +117,7 @@ func TestSuggestParsesAnswer(t *testing.T) {
 	set := config.Default().Settings.AI
 	set.Instructions = "Be blunt."
 	p := &fakeProvider{answer: `{"tips":["Buy Battle Fury now."," "]}`}
-	tips, err := Suggest(t.Context(), p, set.Live, set, "en", "prompt")
+	tips, err := Suggest(t.Context(), p, set.Live, set, "en", "prompt", false)
 	if err != nil || len(tips) != 1 || tips[0] != "Buy Battle Fury now." {
 		t.Fatalf("Suggest = %q, %v", tips, err)
 	}
@@ -125,7 +125,7 @@ func TestSuggestParsesAnswer(t *testing.T) {
 		t.Fatalf("request = %+v", p.got)
 	}
 	p = &fakeProvider{err: &ai.Error{Kind: ai.ErrAuth, Msg: "Not logged in"}}
-	if _, err := Suggest(t.Context(), p, set.Live, set, "en", "prompt"); ai.KindOf(err) != ai.ErrAuth {
+	if _, err := Suggest(t.Context(), p, set.Live, set, "en", "prompt", false); ai.KindOf(err) != ai.ErrAuth {
 		t.Fatalf("want the provider's login error, got %v", err)
 	}
 	p = &fakeProvider{answer: `{"summary":"x","strengths":[],"improve":[],"next_game_focus":""}`}
@@ -213,7 +213,7 @@ func TestPromptCarriesTheMatchFacts(t *testing.T) {
 		}
 	}
 	set := config.Default().Settings.AI
-	if tips, err := Suggest(t.Context(), &fakeProvider{answer: `{"tips":[]}`}, set.Live, set, "en", p); err != nil || len(tips) != 0 {
+	if tips, err := Suggest(t.Context(), &fakeProvider{answer: `{"tips":[]}`}, set.Live, set, "en", p, false); err != nil || len(tips) != 0 {
 		t.Fatalf("nothing new to say is a fine answer: %q, %v", tips, err)
 	}
 }
@@ -293,5 +293,40 @@ func TestPromptCarriesTheTrainersItemGoals(t *testing.T) {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt missing %q:\n%s", want, p)
 		}
+	}
+}
+
+func TestTheLineupReachesTheCoachOnlyWhenItWasRead(t *testing.T) {
+	in := Input{Role: "mid", Snapshot: coach.Snapshot{Clock: 600, Hero: &coach.HeroView{Name: "Storm Spirit"}}}
+	if p := Prompt(in); strings.Contains(p, "Enemy heroes") {
+		t.Errorf("the prompt names enemies with none read:\n%s", p)
+	}
+	in.Enemies, in.Allies = []string{"Sniper", "Lion", "Axe"}, []string{"Chen", "Lina", "Tiny", "Sven"}
+	p := Prompt(in)
+	for _, want := range []string{"Enemy heroes (the trainer read 3 of 5): Sniper, Lion, Axe.", "The player's allies: Chen, Lina, Tiny, Sven."} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt missing %q:\n%s", want, p)
+		}
+	}
+	m := model.MatchSummary{Hero: "Storm Spirit", Role: "mid", EnemyHeroes: []string{"Sniper", "Lion", "Axe", "Lina", "Tiny"}}
+	if r := ReviewPrompt(ReviewInput{Match: m}); !strings.Contains(r, "read off the player's screen during the draft: Sniper, Lion, Axe, Lina, Tiny.") {
+		t.Errorf("the review isn't told who the match was against:\n%s", r)
+	}
+	parsed := &ingest.Detail{PlayerDetail: opendota.PlayerDetail{Parsed: true}, Enemies: m.EnemyHeroes}
+	if r := ReviewPrompt(ReviewInput{Match: m, Detail: parsed}); strings.Contains(r, "read off the player's screen") {
+		t.Errorf("the review names the enemies twice once the replay is parsed:\n%s", r)
+	}
+}
+
+func TestTheLiveCoachIsToldWhetherItSeesTheLineup(t *testing.T) {
+	set := config.Default().Settings.AI
+	p := &fakeProvider{answer: `{"tips":[]}`}
+	Suggest(t.Context(), p, set.Live, set, "en", "prompt", false)
+	if !strings.Contains(p.got.System, "never invent enemy heroes") {
+		t.Errorf("a coach that can't see the line-up isn't told to leave enemies alone:\n%s", p.got.System)
+	}
+	Suggest(t.Context(), p, set.Live, set, "en", "prompt", true)
+	if strings.Contains(p.got.System, "never invent enemy heroes") || !strings.Contains(p.got.System, "Name only heroes from that line-up") {
+		t.Errorf("a coach that sees the line-up isn't told how to use it:\n%s", p.got.System)
 	}
 }

@@ -47,6 +47,39 @@ func Reason(matches []model.MatchSummary, mmr []model.MMREntry, lang string) str
 	return ""
 }
 
+// Session sums up one sitting: the matches played without a long gap between them.
+type Session struct {
+	Games   int       `json:"games"`
+	Wins    int       `json:"wins"`
+	Losses  int       `json:"losses"`
+	MMR     int       `json:"mmr"` // gained over the sitting, negative when lost; 0 when not logged
+	Deaths  float64   `json:"deaths"`
+	Started time.Time `json:"started"`
+	// Break is why now would be a good time to stop, "" when there is no reason to.
+	Break string `json:"break,omitempty"`
+}
+
+// Sitting is the session still under way at now, or nil when the last match ended long enough
+// ago that the next one starts a new one.
+func Sitting(matches []model.MatchSummary, mmr []model.MMREntry, now time.Time, lang string) *Session {
+	session := lastSession(matches)
+	if len(session) == 0 || now.Sub(session[len(session)-1].EndedAt) > sessionGap {
+		return nil
+	}
+	s := &Session{Games: len(session), Started: session[0].EndedAt, MMR: -sessionDrop(mmr, session[0].EndedAt),
+		Break: Reason(matches, mmr, lang)}
+	for _, m := range session {
+		if m.Result == "win" {
+			s.Wins++
+		} else {
+			s.Losses++
+		}
+		s.Deaths += float64(m.Deaths)
+	}
+	s.Deaths /= float64(len(session))
+	return s
+}
+
 // lastSession is the run of decided real matches the latest one belongs to, oldest first.
 func lastSession(matches []model.MatchSummary) []model.MatchSummary {
 	var decided []model.MatchSummary

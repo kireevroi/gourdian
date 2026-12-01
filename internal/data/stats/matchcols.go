@@ -1,6 +1,7 @@
 package stats
 
 import (
+	"encoding/json"
 	"fmt"
 	"gourdian/internal/game/model"
 	"strings"
@@ -54,6 +55,9 @@ var matchCols = []matchCol{
 	{"last_hits_at", "TEXT", func(m *model.MatchSummary) any { return jsonValue(m.LastHitsAt) }, func(m *model.MatchSummary) any { return countsCol{&m.LastHitsAt} }},
 	{"death_clocks", "TEXT", func(m *model.MatchSummary) any { return jsonValue(m.DeathClocks) }, func(m *model.MatchSummary) any { return intsCol{&m.DeathClocks} }},
 	{"last_hits_by_minute", "TEXT", func(m *model.MatchSummary) any { return jsonValue(m.LastHitsByMinute) }, func(m *model.MatchSummary) any { return intsCol{&m.LastHitsByMinute} }},
+	{"habit_seconds", "TEXT", func(m *model.MatchSummary) any { return jsonValue(m.HabitSeconds) }, func(m *model.MatchSummary) any { return optCountsCol{&m.HabitSeconds} }},
+	{"death_kinds", "TEXT", func(m *model.MatchSummary) any { return jsonValue(m.DeathKinds) }, func(m *model.MatchSummary) any { return optCountsCol{&m.DeathKinds} }},
+	{"habit_response", "TEXT", func(m *model.MatchSummary) any { return jsonValue(m.HabitResponse) }, func(m *model.MatchSummary) any { return optCountsCol{&m.HabitResponse} }},
 	{"tip_counts", "TEXT", func(m *model.MatchSummary) any { return jsonValue(m.TipCounts) }, func(m *model.MatchSummary) any { return countsCol{&m.TipCounts} }},
 }
 
@@ -106,8 +110,25 @@ type (
 	boolCol    struct{ p *bool }
 	stringsCol struct{ p *[]string }
 	countsCol  struct{ p *map[string]int }
-	intsCol    struct{ p *[]int }
+	// optCountsCol leaves the map nil for a row that never had one, where countsCol makes it empty.
+	optCountsCol struct{ p *map[string]int }
+	intsCol      struct{ p *[]int }
 )
+
+func (c optCountsCol) Scan(src any) error {
+	var text string
+	switch v := src.(type) {
+	case string:
+		text = v
+	case []byte:
+		text = string(v)
+	}
+	*c.p = nil
+	if text != "" && text != "null" {
+		return json.Unmarshal([]byte(text), c.p)
+	}
+	return nil
+}
 
 func (c boolCol) Scan(src any) error {
 	n, ok := src.(int64)

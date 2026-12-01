@@ -785,3 +785,31 @@ func must(p ai.Provider, ok bool) ai.Provider {
 	}
 	return p
 }
+
+// A cap on live tips stops the trainer asking on its own once a match has had that many, and a
+// new match starts the count again.
+func TestTheCoachStopsAskingAtTheCap(t *testing.T) {
+	var a aiState
+	set := config.AISettings{Interval: 180, MaxPerMatch: 2}
+	asked := 0
+	for clock := 180; clock <= 3600; clock += 180 {
+		if reason, _ := a.due("m1", clock, false, true, set); reason != "" {
+			asked++
+		}
+	}
+	if asked != 2 {
+		t.Errorf("asked %d times in a match capped at 2", asked)
+	}
+	if reason, _ := a.due("m2", 180, false, true, set); reason == "" {
+		t.Error("the cap carried over into the next match")
+	}
+	set.MaxPerMatch, asked = 0, 0
+	for clock := 180; clock <= 3600; clock += 180 {
+		if reason, _ := a.due("m3", clock, false, true, set); reason != "" {
+			asked++
+		}
+	}
+	if asked != 20 {
+		t.Errorf("asked %d times with no cap, want every interval", asked)
+	}
+}

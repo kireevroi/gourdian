@@ -88,6 +88,57 @@ type Briefing struct {
 	Items      []ItemGoal           `json:"items,omitempty"`
 	Goals      []model.GoalProgress `json:"goals,omitempty"`
 	LastReview string               `json:"last_review,omitempty"` // focus from the last review on this hero
+	// Against is the enemy heroes read off the screen during the draft, each with the player's
+	// own record against it; empty when the screen wasn't read.
+	Against []Opponent `json:"against,omitempty"`
+	// Support is what to aim for in a support position, from the player's own parsed matches.
+	Support *SupportTargets `json:"support,omitempty"`
+}
+
+// SupportTargets are a support's numbers to beat: a little above their own usual, as the
+// last-hit target is for a core.
+type SupportTargets struct {
+	Observers int `json:"observers"`
+	Sentries  int `json:"sentries"`
+	Stacks    int `json:"stacks"`
+	Games     int `json:"games"` // parsed matches they come from
+}
+
+// SupportGames is how many parsed matches in the position a support target needs.
+const SupportGames = 3
+
+// SupportTargetsFrom works the targets out from matches in one support position, newest first.
+// Only parsed matches count, since nothing else knows where the wards went.
+func SupportTargetsFrom(matches []model.MatchSummary) *SupportTargets {
+	var obs, sen, stacks []int
+	for _, m := range matches {
+		if m.Parsed && len(obs) < dota.PersonalGames {
+			obs, sen, stacks = append(obs, m.ObsPlaced), append(sen, m.SenPlaced), append(stacks, m.CampsStacked)
+		}
+	}
+	if len(obs) < SupportGames {
+		return nil
+	}
+	above := func(values []int) int { return (dota.Median(values)*11 + 9) / 10 }
+	return &SupportTargets{Observers: above(obs), Sentries: above(sen), Stacks: above(stacks), Games: len(obs)}
+}
+
+// Opponent is an enemy hero and how the player's decided matches against it have gone.
+type Opponent struct {
+	Name  string `json:"name"`
+	Games int    `json:"games"`
+	Wins  int    `json:"wins"`
+}
+
+// OpponentGames is how many matches against a hero make a record worth showing.
+const OpponentGames = 3
+
+// Record is the player's wins and losses against the hero, "" until there are enough of them.
+func (o Opponent) Record() string {
+	if o.Games < OpponentGames {
+		return ""
+	}
+	return fmt.Sprintf("%d–%d", o.Wins, o.Games-o.Wins)
 }
 
 // DrillView is the one habit the player is working on, and how it is going this match.
@@ -95,6 +146,9 @@ type DrillView struct {
 	Rule  string `json:"rule"`
 	Label string `json:"label"`
 	Count int    `json:"count"`
+	// Timed habits are measured by Seconds, the game time spent in the state so far.
+	Timed   bool `json:"timed,omitempty"`
+	Seconds int  `json:"seconds,omitempty"`
 }
 
 type ItemGoalView struct {
@@ -140,6 +194,10 @@ func (e *Engine) ruleLabel(id string) string {
 	return id
 }
 
+func (e *Engine) ruleTimed(id string) bool {
+	return slices.ContainsFunc(e.rules, func(r Rule) bool { return r.ID == id && r.Timed })
+}
+
 func (e *Engine) Snapshot(set config.Settings) Snapshot {
 	targets := e.targetsFor(e.HeroID(), set.Role)
 	e.mu.Lock()
@@ -152,7 +210,8 @@ func (e *Engine) Snapshot(set config.Settings) Snapshot {
 	}
 	snap.GameState, snap.MatchID, snap.Clock = s.Map.GameState, s.Map.MatchID, s.Map.ClockTime
 	if set.Drill != "" && e.match != nil {
-		snap.Drill = &DrillView{Rule: set.Drill, Label: e.ruleLabel(set.Drill), Count: e.match.ruleFires[set.Drill]}
+		snap.Drill = &DrillView{Rule: set.Drill, Label: e.ruleLabel(set.Drill), Count: e.match.ruleFires[set.Drill],
+			Timed: e.ruleTimed(set.Drill), Seconds: e.match.habitSecs[set.Drill]}
 	}
 	if e.match != nil && e.match.gsiID == s.Map.MatchID {
 		snap.MatchID = e.match.id

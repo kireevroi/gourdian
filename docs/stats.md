@@ -8,6 +8,10 @@ Everything lives in `trainer.data` in the app folder: matches, per-minute sample
 - **Import**: Settings › Match history adds your last 50 matches from OpenDota (your Friend ID is learned in your first match). OpenDota needs Expose Public Match Data turned on in Dota.
 - **Recordings**: every match's game data is saved to `recordings\` (the newest 20 are kept), so rules can be tested on real games.
 
+Settings › Recording has **Keep each match's per-minute samples and tips**: for good, the default, or for 6 months, a year or two. Older detail is cleared when the trainer starts; the matches, their item timings and reviews always stay.
+
+Before an update changes the data file's layout, the trainer copies it to `trainer.data.before-upgrade` next to it, replacing the copy from the update before.
+
 ## Time to a rank
 
 Pick a **Target rank** on the MMR chart and the page tells you how far away it is and how long

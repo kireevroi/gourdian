@@ -38,7 +38,7 @@ CREATE INDEX IF NOT EXISTS mmr_match ON mmr(match_id);
 
 CREATE TABLE IF NOT EXISTS reviews (
   date TEXT, match_id TEXT, hero TEXT, hero_id INTEGER, role TEXT, result TEXT, summary TEXT,
-  strengths TEXT, improve TEXT, next_game_focus TEXT, followed_focus TEXT);
+  strengths TEXT, improve TEXT, next_game_focus TEXT, followed_focus TEXT, local INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE IF NOT EXISTS goals (
   created TEXT, week TEXT, metric TEXT, comparator TEXT, target REAL, label TEXT, match_id TEXT);
@@ -66,7 +66,7 @@ func Open(configDir string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("prepare %s: %w", DataFile, err)
 	}
-	if err := migrate(db); err != nil {
+	if err := migrate(db, path); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -100,12 +100,25 @@ var migrations = []func(tx *sql.Tx) error{
 	},
 	// 4 (1.9): OpenDota's per-minute last hits, for the curve of a match not sampled live.
 	func(tx *sql.Tx) error { return addColumn(tx, "matches", "last_hits_by_minute", "TEXT") },
+	// 5 (1.10): the game time spent in each habit's state. NULL marks a match that didn't measure it.
+	func(tx *sql.Tx) error { return addColumn(tx, "matches", "habit_seconds", "TEXT") },
+	// 6 (1.10): how long each habit's warning took to be acted on.
+	func(tx *sql.Tx) error { return addColumn(tx, "matches", "habit_response", "TEXT") },
+	// 7 (1.10): what was true at each death.
+	func(tx *sql.Tx) error { return addColumn(tx, "matches", "death_kinds", "TEXT") },
+	// 8 (1.10): reviews the trainer wrote itself, which an AI review replaces.
+	func(tx *sql.Tx) error { return addColumn(tx, "reviews", "local", "INTEGER NOT NULL DEFAULT 0") },
 }
 
-func migrate(db *sql.DB) error {
+func migrate(db *sql.DB, path string) error {
 	var version int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
+	}
+	if version < len(migrations) {
+		if err := backup(db, path); err != nil {
+			return fmt.Errorf("copy %s before upgrading it: %w", DataFile, err)
+		}
 	}
 	for i := version; i < len(migrations); i++ {
 		tx, err := db.Begin()
@@ -125,6 +138,25 @@ func migrate(db *sql.DB) error {
 		}
 	}
 	return nil
+}
+
+// BackupSuffix names the copy of the data file made before an upgrade changes it.
+const BackupSuffix = ".before-upgrade"
+
+// backup copies a data file that holds matches before an upgrade touches it, replacing the
+// copy the last upgrade left: one way back is worth its size, a pile of them is not. VACUUM
+// INTO writes a whole, consistent file, which copying one in WAL mode would not.
+func backup(db *sql.DB, path string) error {
+	var matches int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM matches`).Scan(&matches); err != nil || matches == 0 {
+		return err
+	}
+	dest := path + BackupSuffix
+	if err := os.Remove(dest); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	_, err := db.Exec(`VACUUM INTO ?`, dest)
+	return err
 }
 
 // addColumn adds a column unless the table has it, as a file made from the current schema does.

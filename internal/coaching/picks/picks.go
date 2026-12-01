@@ -121,6 +121,13 @@ type Hero struct {
 	Why       []string `json:"why,omitempty"`
 }
 
+const (
+	// AgainstGames is how many decided matches against a hero make a record worth showing.
+	AgainstGames = 3
+	// AgainstHard is the share won, in percent, at or under which a hero is called out.
+	AgainstHard = 35
+)
+
 // Meta and Heroes are nil until OpenDota answers.
 type Input struct {
 	Role     string
@@ -213,6 +220,27 @@ func Rank(in Input, now time.Time) *Board {
 			Roles: in.Meta[id].Roles})
 	}
 	b.Notes = notes(in, w)
+	// The player's own record against each hero they are up against, from the matches whose
+	// enemy heroes are known. Their own history says more about a hero that keeps beating them
+	// than a public win rate does, but it is only shown, never scored: a few games is thin.
+	for i := range b.Enemies {
+		e := &b.Enemies[i]
+		for _, m := range in.History {
+			if e.Name == "" || (m.Result != "win" && m.Result != "loss") || !slices.Contains(m.EnemyHeroes, e.Name) {
+				continue
+			}
+			e.Games++
+			if m.Result == "win" {
+				e.Wins++
+			}
+		}
+		if e.Games >= AgainstGames {
+			e.WinPct = e.Wins * 100 / e.Games
+			if e.WinPct <= AgainstHard {
+				b.Notes = append(b.Notes, w.f("You have lost %d of %d against %s", "Вы проиграли %d из %d против %s", e.Games-e.Wins, e.Games, e.Name))
+			}
+		}
+	}
 	if b.Empty() {
 		return nil
 	}

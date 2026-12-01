@@ -46,8 +46,10 @@
         <h2>Who coaches you</h2>
         <div class="job">
           <div class="head"><label class="toggle" style="flex:1;margin:0"><input type="checkbox" id="live-on"><span>Live tips during matches<small>Every few minutes and right after you die, read aloud.</small></span></label>
-            <select id="interval" aria-label="How often"><option value="120">every 2 min</option><option value="180">every 3 min</option><option value="300">every 5 min</option><option value="600">every 10 min</option></select></div>
+            <select id="interval" aria-label="How often"><option value="120">every 2 min</option><option value="180">every 3 min</option><option value="300">every 5 min</option><option value="600">every 10 min</option></select>
+            <select id="max-per-match" aria-label="Most in one match"><option value="0">no cap</option><option value="5">at most 5 a match</option><option value="10">at most 10 a match</option><option value="20">at most 20 a match</option></select></div>
           <div class="row" data-job="live"></div>
+          <div class="muted" id="ai-usage" style="font-size:12px"></div>
         </div>
         <div class="job">
           <label class="toggle" style="margin:0"><input type="checkbox" id="draft-on"><span>A word on your pick<small>One sentence as the draft opens, from your own record. Dota tells no player the enemy picks, so the coach never sees them.</small></span></label>

@@ -209,3 +209,41 @@ func TestTheAdviceComesAgainWhenAPortraitFlickers(t *testing.T) {
 		t.Fatalf("the advice was read out %d times as the portrait flickered, want once", spoken)
 	}
 }
+
+// The draft read off the screen is who the match is played against, so it has to outlive the
+// draft; and the next draft starts clean even when Dota gives it the same match id, as it does
+// for every lobby game.
+func TestTheLineupLastsTheMatchAndNoLonger(t *testing.T) {
+	srv, h, _ := newTestServer(t, func(s *config.Settings) { s.Screen.Draft = true })
+	draft := func() {
+		postState(t, h, payload(-90, func(s *gsi.State) {
+			s.Hero = &gsi.Hero{}
+			s.Map.GameState = gsi.StateHeroSelection
+			s.Map.MatchID = "0"
+		}))
+	}
+	draft()
+	seeDraft(t, srv, `{"ours":[17,5],"theirs":[35,26,14]}`)
+	if _, theirs := srv.lineup("0"); theirs != nil {
+		t.Fatalf("a line-up before the match began: %v", theirs)
+	}
+	postState(t, h, payload(-60, func(s *gsi.State) { s.Map.MatchID = "0" }))
+	matchID := srv.engine.Snapshot(srv.cfg.Settings()).MatchID
+	ours, theirs := srv.lineup(matchID)
+	if len(ours) != 2 || len(theirs) != 3 || theirs[0] != 35 {
+		t.Fatalf("line-up in the match = %v against %v", ours, theirs)
+	}
+	// A reading still on its way when the match began changes nothing.
+	seeDraft(t, srv, `{"theirs":[99]}`)
+	if _, theirs := srv.lineup(matchID); len(theirs) != 3 {
+		t.Errorf("a late reading changed the line-up: %v", theirs)
+	}
+	draft()
+	seeDraft(t, srv, `{"theirs":[2]}`)
+	if _, theirs := srv.sides(srv.engine.Snapshot(srv.cfg.Settings()).MatchID); len(theirs) != 1 || theirs[0] != 2 {
+		t.Errorf("the next draft began with the last one's heroes: %v", theirs)
+	}
+	if _, theirs := srv.lineup(matchID); theirs != nil {
+		t.Errorf("the last match's line-up outlived it: %v", theirs)
+	}
+}

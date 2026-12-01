@@ -50,13 +50,13 @@ func (s *Server) snapshot(set config.Settings) coach.Snapshot {
 		snap.Picks = s.pickBoard(set).WithoutSuggestions()
 	}
 	if snap.InMatch && snap.Hero != nil && snap.Clock < 0 {
-		snap.Briefing = s.briefing(snap.Hero.ID, snap.Hero.Name, set.Role)
+		snap.Briefing = s.briefing(snap.MatchID, snap.Hero.ID, snap.Hero.Name, set.Role)
 	}
 	return snap
 }
 
-func (s *Server) briefing(heroID int, hero, role string) *coach.Briefing {
-	key := fmt.Sprintf("%d/%s", heroID, role)
+func (s *Server) briefing(matchID string, heroID int, hero, role string) *coach.Briefing {
+	key := fmt.Sprintf("%s/%d/%s", matchID, heroID, role)
 	c := &s.brief
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -93,8 +93,47 @@ func (s *Server) briefing(heroID int, hero, role string) *coach.Briefing {
 			}
 		}
 	}
+	if !dota.Core(role) {
+		// Any hero: where wards go and what gets stacked belongs to the position, not the hero.
+		if matches, err := s.stats.MatchesWhere(stats.MatchFilter{Role: role, Real: true, Limit: 50}); err == nil {
+			slices.Reverse(matches)
+			b.Support = coach.SupportTargetsFrom(matches)
+		}
+	}
+	_, enemies := s.lineupNames(matchID, heroID)
+	b.Against = s.against(enemies)
 	c.key, c.at, c.b = key, time.Now(), b
 	return b
+}
+
+// against gives each enemy hero the player's own record against it, from the matches whose
+// enemy heroes are known.
+func (s *Server) against(enemies []string) []coach.Opponent {
+	if len(enemies) == 0 {
+		return nil
+	}
+	out := make([]coach.Opponent, len(enemies))
+	for i, name := range enemies {
+		out[i].Name = name
+	}
+	matches, err := s.stats.MatchesWhere(stats.MatchFilter{Real: true})
+	if err != nil {
+		return out
+	}
+	for _, m := range matches {
+		if m.Result != "win" && m.Result != "loss" {
+			continue
+		}
+		for i := range out {
+			if slices.Contains(m.EnemyHeroes, out[i].Name) {
+				out[i].Games++
+				if m.Result == "win" {
+					out[i].Wins++
+				}
+			}
+		}
+	}
+	return out
 }
 
 // briefMatch speaks the briefing once, at the first update before the horn.

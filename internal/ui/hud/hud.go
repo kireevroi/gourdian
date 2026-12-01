@@ -114,10 +114,14 @@ func BuildHeld(snap coach.Snapshot, tips []coach.Tip, widgets []config.HUDWidget
 		case config.WidgetDrill:
 			if d := snap.Drill; d != nil && snap.Clock > 0 {
 				kind := KindGood
-				if d.Count > 0 {
+				if d.Count > 0 || d.Seconds > 0 {
 					kind = KindText
 				}
-				v.Rows = append(v.Rows, Line{l.f("Drill: %s · %d this game", d.Label, d.Count), kind})
+				line := l.f("Drill: %s · %d this game", d.Label, d.Count)
+				if d.Timed {
+					line = l.f("Drill: %s · %s this game", d.Label, dota.Clock(d.Seconds))
+				}
+				v.Rows = append(v.Rows, Line{line, kind})
 			}
 		case config.WidgetPicks:
 			v.Rows = append(v.Rows, pickLines(snap.Picks, l)...)
@@ -334,6 +338,16 @@ func briefingLines(b *coach.Briefing, l words) []Line {
 	}
 	if len(items) > 0 {
 		lines = append(lines, Line{strings.Join(items, " · "), KindText})
+	}
+	if t := b.Support; t != nil {
+		lines = append(lines, Line{l.f("Aim for %d observers, %d sentries, %d stacks", t.Observers, t.Sentries, t.Stacks), KindText})
+	}
+	var against []string
+	for _, o := range b.Against {
+		against = append(against, strings.TrimSpace(o.Name+" "+o.Record()))
+	}
+	if len(against) > 0 {
+		lines = append(lines, Line{l.f("Against: %s", strings.Join(against, " · ")), KindText})
 	}
 	for _, g := range b.Goals[:min(len(b.Goals), 2)] {
 		lines = append(lines, Line{l.f("Goal: %s · %d/%d this week", g.Label, g.Met, model.GoalsDone), KindCoach})

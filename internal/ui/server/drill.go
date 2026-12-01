@@ -71,7 +71,18 @@ func (s *Server) drillResult(m model.MatchSummary, set config.Settings) {
 		}
 	}
 	before := v.Average
+	per10, measured := m.HabitPer10(set.Drill)
 	line := func(lang string) string {
+		if v.Timed && measured {
+			now := int(per10 + 0.5)
+			switch {
+			case before > 0 && per10 < before:
+				return i18n.Say(lang, "Drill: %s for %d seconds in every 10 minutes, under your usual %.0f", v.Label, now, before)
+			case before > 0 && per10 > before:
+				return i18n.Say(lang, "Drill: %s for %d seconds in every 10 minutes, above your usual %.0f", v.Label, now, before)
+			}
+			return i18n.Say(lang, "Drill: %s for %d seconds in every 10 minutes this game", v.Label, now)
+		}
 		switch {
 		case before > 0 && float64(count) < before:
 			return i18n.Say(lang, "Drill: %s %d times, under your usual %.1f", v.Label, count, before)

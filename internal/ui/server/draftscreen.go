@@ -19,6 +19,8 @@ type draftBoard struct {
 	at      time.Time
 	ours    sightings
 	theirs  sightings
+	// played is the match this draft turned into, which keeps the line-up for as long as it runs.
+	played string
 }
 
 // sightings is one side of the draft: a hero joins once two readings in a row show it, then stays,
@@ -56,6 +58,48 @@ func (s *Server) sides(matchID string) (ours, theirs []int) {
 	return slices.Clone(b.ours.kept), slices.Clone(b.theirs.kept)
 }
 
+// lineupFresh is how old the last reading may be when the match starts and still be its draft.
+const lineupFresh = 2 * time.Minute
+
+// keepLineup ties the draft just read to the match it became, so who is on each side outlives
+// the draft, which is all the screen is read for.
+func (s *Server) keepLineup(matchID string) {
+	b := &s.draft
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if matchID != "" && b.played == "" && time.Since(b.at) <= lineupFresh {
+		b.played = matchID
+	}
+}
+
+// lineup is who each side took in the draft that became this match, the player's own hero
+// included, or nothing when the screen wasn't read.
+func (s *Server) lineup(matchID string) (ours, theirs []int) {
+	b := &s.draft
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if matchID == "" || b.played != matchID {
+		return nil, nil
+	}
+	return slices.Clone(b.ours.kept), slices.Clone(b.theirs.kept)
+}
+
+// lineupNames is the line-up by name without the player's own hero, leaving out any hero the
+// trainer can't name.
+func (s *Server) lineupNames(matchID string, own int) (allies, enemies []string) {
+	ours, theirs := s.lineup(matchID)
+	name := func(ids []int) []string {
+		var out []string
+		for _, id := range ids {
+			if h, ok := s.data.Hero(id); ok && id != own {
+				out = append(out, h.LocalizedName)
+			}
+		}
+		return out
+	}
+	return name(ours), name(theirs)
+}
+
 // handleHeroNames gives the overlay the hero ids it names readings by, which only this side fetches.
 func (s *Server) handleHeroNames(w http.ResponseWriter, r *http.Request) {
 	ids := map[string]int{}
@@ -85,8 +129,16 @@ func (s *Server) handleDraftSeen(w http.ResponseWriter, r *http.Request) {
 	snap := s.engine.Snapshot(set)
 	b := &s.draft
 	b.mu.Lock()
-	if b.matchID != snap.MatchID {
-		b.ours, b.theirs = sightings{}, sightings{}
+	if b.played != "" && snap.InMatch {
+		// A reading sent as the match began; the draft it belongs to is settled.
+		found := len(b.theirs.kept)
+		b.mu.Unlock()
+		writeJSON(w, map[string]int{"theirs": found})
+		return
+	}
+	// Lobby games all share one match id, so a draft that was played is over whatever the id says.
+	if b.matchID != snap.MatchID || b.played != "" {
+		b.ours, b.theirs, b.played = sightings{}, sightings{}, ""
 	}
 	b.matchID, b.at = snap.MatchID, time.Now()
 	was := slices.Concat(b.ours.kept, b.theirs.kept)

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"gourdian/internal/coaching/coach"
+	"gourdian/internal/coaching/drill"
+	"gourdian/internal/coaching/tilt"
 	"gourdian/internal/data/stats"
 	"gourdian/internal/game/model"
 )
@@ -18,7 +20,9 @@ type Habit struct {
 	Label    string  `json:"label"`
 	Advice   string  `json:"advice"`
 	PerMatch float64 `json:"per_match"`
-	Matches  int     `json:"matches"`
+	// Timed says PerMatch is seconds in every ten minutes spent in the habit's state.
+	Timed   bool `json:"timed,omitempty"`
+	Matches int  `json:"matches"`
 }
 
 type summary struct {
@@ -83,20 +87,25 @@ func habits(sample []model.MatchSummary, rules []coach.Rule) []Habit {
 			continue
 		}
 		h := Habit{Rule: r.ID, Label: cmp.Or(r.Habit, r.Label), Advice: r.Advice}
-		total := 0
+		fires := make(map[string]int, len(sample))
 		for _, m := range sample {
-			if n := m.TipCounts[r.ID]; n > 0 {
-				total += n
+			fires[m.MatchID] = m.TipCounts[r.ID]
+		}
+		_, values, _ := drill.Measure(r, sample, fires)
+		h.PerMatch, h.Timed = drill.Average(r, sample, fires)
+		for _, v := range values {
+			if v > 0 {
 				h.Matches++
 			}
 		}
-		if total == 0 {
+		if h.PerMatch == 0 {
 			continue
 		}
-		h.PerMatch = float64(total) / float64(len(sample))
 		out = append(out, h)
 	}
-	slices.SortFunc(out, func(a, b Habit) int { return cmp.Compare(b.PerMatch, a.PerMatch) })
+	slices.SortStableFunc(out, func(a, b Habit) int {
+		return cmp.Compare(drill.Weight(b.PerMatch, b.Timed), drill.Weight(a.PerMatch, a.Timed))
+	})
 	return out[:min(len(out), 5)]
 }
 
@@ -108,10 +117,17 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		s.failed(w, http.StatusInternalServerError, "couldn't read your recent matches", err)
 		return
 	}
+	// Turbo counts towards a sitting as it does towards a break: a run of games is a run of games.
+	var session *tilt.Session
+	if all, err := s.stats.MatchesWhere(stats.MatchFilter{Since: time.Now().Add(-24 * time.Hour), Turbo: true}); err == nil {
+		mmr, _ := s.stats.MMR()
+		session = tilt.Sitting(all, mmr, time.Now(), s.cfg.Settings().Language)
+	}
 	writeJSON(w, struct {
 		Matches []model.MatchSummary `json:"matches"`
+		Session *tilt.Session        `json:"session,omitempty"`
 		summary
-	}{recent[:min(len(recent), 20)], summarize(recent, s.engine.Rules())})
+	}{recent[:min(len(recent), 20)], session, summarize(recent, s.engine.Rules())})
 }
 
 type statsFile struct {

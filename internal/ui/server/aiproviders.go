@@ -18,11 +18,13 @@ import (
 type aiStatus struct {
 	connect.Health
 	Enabled bool `json:"enabled"`
+	// Usage is the requests sent since the trainer started.
+	Usage aiUsageView `json:"usage"`
 }
 
 func (s *Server) handleAIStatus(w http.ResponseWriter, r *http.Request) {
 	set := s.cfg.Settings().AI
-	writeJSON(w, aiStatus{Health: s.providers.Banner(), Enabled: set.Enabled || set.Review})
+	writeJSON(w, aiStatus{Health: s.providers.Banner(), Enabled: set.Enabled || set.Review, Usage: s.ai.usage.view()})
 }
 
 // handleAICheck re-checks the providers in use, for the dashboard's "Check again".
@@ -224,7 +226,7 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), aiTimeout)
 	defer cancel()
 	started := time.Now()
-	tips, err := prompts.Suggest(ctx, p, choice, set.AI, set.Language, prompt)
+	tips, err := prompts.Suggest(ctx, p, choice, set.AI, set.Language, prompt, false)
 	if err != nil {
 		if k := ai.KindOf(err); k == ai.ErrAuth || k == ai.ErrLimit {
 			s.providers.Check(s.bg.Context(), choice.Provider)

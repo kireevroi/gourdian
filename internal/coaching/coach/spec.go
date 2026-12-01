@@ -193,6 +193,7 @@ func compileSpec(spec RuleSpec) Rule {
 		if r.Advice == "" {
 			r.Advice = spec.Name
 		}
+		r.Timed = spec.When.Type == WhenState
 	}
 	r.eval = func(c *Ctx) { c.runSpec(&spec) }
 	return r
@@ -207,8 +208,16 @@ func (c *Ctx) runSpec(spec *RuleSpec) {
 		// The wait is per value too, so something new in the stash gets the same moment's
 		// grace the first thing did rather than being called out as it lands.
 		key := c.stateKey(spec)
-		if c.held(key, c.conditions(spec), w.For) {
+		held := c.held(key, c.conditions(spec), w.For)
+		if spec.Then.Mistake {
+			c.m.spend(spec.ID, held, c.Clock, c.S.Hero.Alive)
+		}
+		if held {
+			fired := c.m.ruleFires[spec.ID]
 			c.fireSpec(spec, key, nil)
+			if _, waiting := c.m.warnedAt[spec.ID]; !waiting && spec.Then.Mistake && c.m.ruleFires[spec.ID] > fired {
+				c.m.warnedAt[spec.ID] = c.Clock
+			}
 		}
 	case WhenChange:
 		now := c.conditions(spec)

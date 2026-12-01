@@ -4,11 +4,15 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
+	"sync"
 	"time"
 
+	"gourdian/internal/coaching/review"
 	"gourdian/internal/data/ingest"
 	"gourdian/internal/data/stats"
+	"gourdian/internal/game/dota"
 	"gourdian/internal/game/model"
 	"gourdian/internal/sys/config"
 )
@@ -81,9 +85,16 @@ func (s *Server) saveMatchKind(matchID string, lobbyType, gameMode int) {
 // the review with it, in the background so the trainer keeps coaching.
 func (s *Server) afterMatch(m model.MatchSummary, set config.Settings) {
 	if !isOpenDotaMatch(m) {
-		s.reviewMatch(m, set, false, nil)
+		if !s.reviewMatch(m, set, false, nil, nil) {
+			s.localReview(m, set)
+		}
 		return
 	}
+	// A paused coach coming back picks up unreviewed matches, this one included while it waits.
+	if !s.followUps.start(m.MatchID) {
+		return
+	}
+	release := func() { s.followUps.finish(m.MatchID) }
 	reviewing := set.AI.Review
 	if _, _, ok := s.providers.Pick(set.AI.Reviews, set.AI); !ok {
 		reviewing = false
@@ -106,6 +117,7 @@ func (s *Server) afterMatch(m model.MatchSummary, set config.Settings) {
 		detail, err := s.matches.Enrich(ctx, m, s.cfg.Settings().AccountID, status)
 		switch {
 		case s.bg.Context().Err() != nil:
+			release()
 			return
 		case err != nil:
 			s.log.Warn("OpenDota match data unavailable", "match", m.MatchID, "err", err)
@@ -120,10 +132,80 @@ func (s *Server) afterMatch(m model.MatchSummary, set config.Settings) {
 			row.Items = m.Items
 			m = row
 		}
-		if !s.reviewMatch(m, s.cfg.Settings(), false, detail) && reviewing {
-			s.reviewFailed(m.MatchID)
+		if cur := s.cfg.Settings(); !s.reviewMatch(m, cur, false, detail, release) {
+			release()
+			if !s.localReview(m, cur) && reviewing {
+				s.reviewFailed(m.MatchID)
+			}
 		}
 	})
+}
+
+// localReview writes the trainer's own review of a match the AI coach can't review, from the
+// numbers alone, so a player with no coach connected still gets a focus for the next game. It
+// never writes over a review the match already has.
+func (s *Server) localReview(m model.MatchSummary, set config.Settings) bool {
+	if !set.AI.Review || !m.Real() || !m.Coached() {
+		return false
+	}
+	reviews, err := s.stats.Reviews()
+	if err != nil || slices.ContainsFunc(reviews, func(r model.Review) bool { return r.MatchID == m.MatchID }) {
+		return false
+	}
+	in := review.Input{Match: m, Rules: s.engine.Rules()}
+	if dota.Core(m.Role) {
+		in.LastHits = s.targets.TargetsFor(m.HeroID, m.Role).LastHitMap()
+	}
+	if recent, err := s.stats.Recent(50); err == nil {
+		recent = slices.DeleteFunc(recent, func(r model.MatchSummary) bool { return r.MatchID == m.MatchID })
+		in.UsualDeaths = summarize(recent, in.Rules).AvgDeaths
+	}
+	r, ok := review.Write(in)
+	if !ok {
+		return false
+	}
+	now := time.Now()
+	r.Date, r.Role = now, reviewRole(m, set)
+	if err := s.stats.AppendReview(r.Review); err != nil {
+		s.log.Error("save review", "err", err)
+		return false
+	}
+	for i := range r.Goals {
+		r.Goals[i].Created, r.Goals[i].Week, r.Goals[i].MatchID = now, model.Week(now), m.MatchID
+	}
+	if err := s.stats.AppendGoals(r.Goals); err != nil {
+		s.log.Error("save goals", "err", err)
+	}
+	s.engine.SetFocus(r.NextGameFocus)
+	s.hub.publish("goals", s.weekProgress(now))
+	s.hub.publish("review", r.Review)
+	s.log.Info("match reviewed by the trainer, with no AI coach to ask", "match", m.MatchID, "focus", r.NextGameFocus)
+	return true
+}
+
+// inFlight is the matches whose parse and review are under way, so none is started twice.
+type inFlight struct {
+	mu  sync.Mutex
+	ids map[string]bool
+}
+
+func (f *inFlight) start(id string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ids[id] {
+		return false
+	}
+	if f.ids == nil {
+		f.ids = map[string]bool{}
+	}
+	f.ids[id] = true
+	return true
+}
+
+func (f *inFlight) finish(id string) {
+	f.mu.Lock()
+	delete(f.ids, id)
+	f.mu.Unlock()
 }
 
 // resumePending picks up matches from the last day whose parse or review was cut short by
@@ -138,7 +220,8 @@ func (s *Server) resumePending() {
 	reviewed := map[string]bool{}
 	if reviews, err := s.stats.Reviews(); err == nil {
 		for _, r := range reviews {
-			reviewed[r.MatchID] = true
+			// One the trainer wrote itself is a stand-in, and the AI coach's replaces it.
+			reviewed[r.MatchID] = !r.Local
 		}
 	}
 	for _, m := range matches {

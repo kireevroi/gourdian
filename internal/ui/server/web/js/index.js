@@ -234,13 +234,15 @@ async function loadHistory() {
   try { h = await api('/api/history'); } catch (e) { return; }
   history = h;
   $('habit-sample').textContent = h.sample ? tp(h.from_simulated ? 'last {n} (practice or simulated)' : 'last {n}', { n: h.sample }) : '';
-  $('habits').innerHTML = h.habits && h.habits.length
+  const ss = h.session;
+  const sitting = !ss ? '' : `<div class="muted" style="margin-bottom:10px">This session: <b>${ss.games}</b> ${ss.games === 1 ? 'game' : 'games'} · ${ss.wins}–${ss.losses}${ss.mmr ? ` · ${ss.mmr > 0 ? '+' : ''}${ss.mmr} MMR` : ''} · ${ss.deaths.toFixed(1)} deaths a game${ss.break ? `<br><b>${esc(ss.break)}.</b>` : ''}</div>`;
+  $('habits').innerHTML = sitting + (h.habits && h.habits.length
     ? `<div class="stats num" style="margin-bottom:10px">
          <div class="stat"><b>${h.avg_deaths.toFixed(1)}</b><small>Avg deaths</small></div>
          <div class="stat"><b>${Math.round(h.avg_gpm)}</b><small>Avg GPM</small></div>
          <div class="stat"><b>${h.avg_lh10 ? Math.round(h.avg_lh10) : '–'}</b><small>LH @ 10</small></div>
-       </div>` + h.habits.map((x) => `<div class="habit"><b><span>${esc(x.label)}</span><span class="num muted">${tp('{n}/match', { n: x.per_match.toFixed(1) })}</span></b><p>${esc(x.advice)}</p></div>`).join('')
-    : '<div class="empty">Finish a few matches with the trainer running. Your most common mistakes will show up here.</div>';
+       </div>` + h.habits.map((x) => `<div class="habit"><b><span>${esc(x.label)}</span><span class="num muted">${x.timed ? tp('{n}s per 10 min', { n: x.per_match.toFixed(0) }) : tp('{n}/match', { n: x.per_match.toFixed(1) })}</span></b><p>${esc(x.advice)}</p></div>`).join('')
+    : '<div class="empty">Finish a few matches with the trainer running. Your most common mistakes will show up here.</div>');
   $('matches').innerHTML = h.matches && h.matches.length
     ? `<table class="num"><thead><tr><th>Hero</th><th>Result</th><th>KDA</th><th>LH@10</th><th>GPM</th><th>MMR</th><th></th></tr></thead><tbody>${h.matches.map((m) => {
         const lh10 = m.last_hits_at && m.last_hits_at['10:00'] !== undefined ? m.last_hits_at['10:00'] : '–';
@@ -272,13 +274,14 @@ async function loadDrill() {
 function renderDrill() {
   if (!drill) return;
   const live = snap && snap.drill;
-  const options = (drill.choices || []).map((c) => `<option value="${esc(c.rule)}" ${c.rule === drill.rule ? 'selected' : ''}>${esc(c.label)}${c.average ? ` · ${c.average.toFixed(1)}/${t('match')}` : ''}</option>`).join('');
-  const bars = (drill.recent || []).slice().reverse().map((m) => `<span class="drill-bar" title="${esc(m.hero)}: ${m.count}" style="height:${Math.min(100, 12 + m.count * 14)}%"></span>`).join('');
-  $('drill-sub').textContent = drill.rule && drill.average ? tp('usually {n} a match', { n: drill.average.toFixed(1) }) : '';
+  const options = (drill.choices || []).map((c) => `<option value="${esc(c.rule)}" ${c.rule === drill.rule ? 'selected' : ''}>${esc(c.label)}${c.average ? ` · ${c.timed ? tp('{n}s per 10 min', { n: c.average.toFixed(0) }) : `${c.average.toFixed(1)}/${t('match')}`}` : ''}</option>`).join('');
+  const bars = (drill.recent || []).slice().reverse().map((m) => `<span class="drill-bar" title="${esc(m.hero)}: ${m.count}" style="height:${Math.min(100, 12 + m.count * (drill.timed ? 1.5 : 14))}%"></span>`).join('');
+  $('drill-sub').textContent = !(drill.rule && drill.average) ? ''
+    : drill.timed ? tp('usually {n}s in every 10 min', { n: drill.average.toFixed(0) }) : tp('usually {n} a match', { n: drill.average.toFixed(1) });
   $('drill').innerHTML = `
     <div class="field"><select id="drill-rule" style="flex:1"><option value="">${t('Nothing right now')}</option>${options}</select></div>
     ${drill.rule ? `
-      ${live ? `<div class="drill-live ${live.count ? '' : 'clean'}">${tp('{n} this game', { n: live.count })}</div>`
+      ${live ? `<div class="drill-live ${live.count || live.seconds ? '' : 'clean'}">${tp('{n} this game', { n: live.timed ? clockStr(live.seconds || 0) : live.count })}</div>`
         : `<div class="muted">${t('Counted while you play, scored after the match.')}</div>`}
       ${bars ? `<div class="drill-bars">${bars}</div><div class="muted" style="font-size:12px">${t('Your last matches, oldest first. Lower is better.')}</div>` : ''}
       ${drill.advice ? `<p class="hint">${esc(drill.advice)}</p>` : ''}`
@@ -312,7 +315,7 @@ function renderPicks(p) {
   // to take the advice on trust.
   const enemies = (p.enemies || []).length
     ? `<div class="label">${t('The other side has taken')}</div><div class="enemies">` +
-      p.enemies.map((h) => `<span class="enemy">${h.img ? `<img src="${esc(imgURL(h.img))}" alt="">` : ''}${esc(h.hero)}</span>`).join('') + '</div>'
+      p.enemies.map((h) => `<span class="enemy">${h.img ? `<img src="${esc(imgURL(h.img))}" alt="">` : ''}${esc(h.hero)}${h.games >= 3 ? ` <span class="muted">${h.wins || 0}–${h.games - (h.wins || 0)}</span>` : ''}</span>`).join('') + '</div>'
     : '';
   const ask = p.need_position
     ? `<div class="notes">${t('Say which position you are playing — the Position buttons at the top, or Ctrl+Shift+1 to 5 in game — and the heroes worth taking will appear.')}</div>`
@@ -362,6 +365,8 @@ function renderBriefing() {
       <div>${esc(record)}</div>
       ${b.target_10 ? `<div>Aim for <b>${b.target_10}</b> last hits at 10:00${b.usual_10 ? ` <span class="muted">(your usual is ${b.usual_10})</span>` : ''}</div>` : ''}
       ${(b.items || []).map((it) => `<div>${esc(it.name)} by <b>${clockStr(it.by)}</b>${it.usual ? ` <span class="muted">(usually ${clockStr(it.usual)})</span>` : ''}</div>`).join('')}
+      ${b.support ? `<div>Aim for <b>${b.support.observers}</b> observers, <b>${b.support.sentries}</b> sentries and <b>${b.support.stacks}</b> stacks <span class="muted">(a little above your usual over ${b.support.games} parsed games)</span></div>` : ''}
+      ${(b.against || []).length ? `<div>Against ${b.against.map((o) => `<b>${esc(o.name)}</b>${o.games >= 3 ? ` <span class="muted">${o.wins}–${o.games - o.wins}</span>` : ''}`).join(' · ')}</div>` : ''}
       ${b.last_review ? `<div class="muted">Last review on this hero: ${esc(b.last_review)}</div>` : ''}
     </div>`;
   });
