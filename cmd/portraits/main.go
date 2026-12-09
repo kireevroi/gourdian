@@ -1,5 +1,5 @@
 // Command portraits learns what every hero portrait looks like from an installed copy of
-// Dota, and writes the answer into internal/screen as Go source.
+// Dota, and writes the answer into internal/ui/screen as Go source.
 //
 // The pictures themselves never enter the repository: what is kept is a signature each, a
 // handful of bytes that says what colours a portrait is made of. Run it with `make portraits`
@@ -34,7 +34,7 @@ var notHeroes = []string{"npc_dota_hero_allied_coach", "npc_dota_hero_base", "np
 
 func main() {
 	dota := flag.String("dota", "", "the Dota 2 folder; found automatically when empty")
-	out := flag.String("out", filepath.Join("internal", "screen", "portraits.go"), "the Go file to write")
+	out := flag.String("out", filepath.Join("internal", "ui", "screen", "portraits.go"), "the Go file to write")
 	flag.Parse()
 	if err := run(*dota, *out); err != nil {
 		fmt.Fprintln(os.Stderr, "portraits:", err)
