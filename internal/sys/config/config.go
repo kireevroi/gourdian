@@ -270,7 +270,7 @@ type Settings struct {
 func (s Settings) RuleEnabled(id string) bool { return !slices.Contains(s.DisabledRules, id) }
 
 // RulesShipOff are the built-in rules that arrive switched off, for the player to turn on.
-var RulesShipOff = []string{"shard_sale", "shard"}
+var RulesShipOff = []string{"shard_sale", "shard", "enemy_disables", "enemy_evasive"}
 
 // shipOff switches off each rule in RulesShipOff the first time this config sees it, and
 // reports whether anything changed, which is when the config is worth writing back.

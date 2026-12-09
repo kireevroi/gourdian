@@ -333,6 +333,8 @@ func (s *Server) handleGSI(w http.ResponseWriter, r *http.Request) {
 	if res.NewMatch {
 		// Before the briefing, which says who the match is against.
 		s.keepLineup(matchID)
+		ours, theirs := s.lineup(matchID)
+		s.engine.SetLineup(matchID, ours, theirs)
 	}
 	cfg.Settings = s.applyDetectedRole(res, matchID, cfg.Settings)
 	if st.InMatch() && st.Map.ClockTime < 0 && !strings.HasPrefix(matchID, "sim-") {

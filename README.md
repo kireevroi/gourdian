@@ -43,6 +43,7 @@ The app has no window of its own; it lives in the **system tray** near the clock
 | **Ctrl+Shift+F10** | Move and resize the HUD |
 | **Ctrl+Shift+F11** | Open the dashboard |
 | **Ctrl+Shift+F9** | Hide or show the HUD |
+| **Ctrl+Shift+F8** | Ask the AI coach for advice now |
 
 Everything else lives on the dashboard at **http://127.0.0.1:4570** — the live tip feed and pre-game briefing, charts over your statistics, rules, HUD layout, the AI coach and settings. Left-click the tray icon to open it.
 

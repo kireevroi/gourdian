@@ -17,10 +17,6 @@ var russian = map[string]wording{
 		Name: "Глиф на башню под пушем", Text: "Быстро падает: {dropping_building}. Нажмите глиф",
 		Speech: "Глиф! Падает {dropping_building}",
 	},
-	"glyph_refreshed": {
-		Name: "Глиф обновился после потери бараков", Text: "Вы потеряли первые бараки ближнего боя, поэтому глиф снова готов",
-		Speech: "Глиф снова готов",
-	},
 	"buyback_defend": {
 		Name: "Выкуп для защиты базы", Text: "Под атакой: {base_building}. Выкуп доступен ({buyback_cost} з.) — выкупайтесь и защищайте",
 		Speech: "Выкупайтесь и защищайте базу",
@@ -140,7 +136,7 @@ var russian = map[string]wording{
 		Speech: "{neutral_tier}-й тир нейтральных предметов",
 	},
 	"tormentor": {
-		Name: "Спавн Торментора", Text: "Появились Торменторы: бесплатный шард тому, кто заберёт", Speech: "Торментор появился",
+		Name: "Спавн Торментора", Text: "Появился Торментор: с него падает Greater Horn of Battle, а со второй смерти — Aghanim's Shard", Speech: "Торментор появился",
 	},
 	"no_tp": {
 		Name: "Нет свитка телепорта", Text: "Нет свитка телепорта. Купите ({tp_cost} з.)", Speech: "Купите свиток телепорта",
@@ -171,6 +167,18 @@ var russian = map[string]wording{
 		Name: "Пустой слот нейтрального предмета", Text: "Слот нейтрального предмета пуст. Зачистите лагерь ради мэдстоуна и скрафтите предмет 1-го тира (5 мэдстоуна)",
 		Speech: "Слот нейтрального предмета пуст", Habit: "Пустой слот нейтрального предмета",
 		Advice: "Нейтральные предметы — бесплатная сила. Крафтите, как только хватает мэдстоуна.",
+	},
+	"enemy_invisible": {
+		Name: "Нет детекта против невидимого врага", Text: "У них {enemy_named:invisible}: носите Dust или сентри",
+		Speech: "Носите детект: у них {enemy_named:invisible}",
+	},
+	"enemy_disables": {
+		Name: "Black King Bar против связки контроля", Text: "{enemy_named:disabler} — у всех есть контроль: планируйте {item_name:black_king_bar}",
+		Speech: "У них много контроля. Планируйте Black King Bar",
+	},
+	"enemy_evasive": {
+		Name: "Monkey King Bar против уклонения", Text: "{enemy_named:evasive} уклоняется от атак: поможет {item_name:monkey_king_bar}",
+		Speech: "{enemy_named:evasive} уклоняется от атак. Подумайте о Monkey King Bar",
 	},
 	"shard_sale": {
 		Name:   "Aghanim's Shard поступил в продажу",

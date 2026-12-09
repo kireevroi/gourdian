@@ -335,7 +335,7 @@ func timers(clock int, daytime bool, set config.Settings, m *match) []Timer {
 	periodic("Power rune", t.PowerRuneFirst, t.PowerRuneEvery)
 	periodic("Shrines of Wisdom", t.WisdomRuneEvery, t.WisdomRuneEvery)
 	for i, tier := range t.NeutralTiers {
-		if tier >= clock {
+		if tier > 0 && tier >= clock {
 			add(fmt.Sprintf("Neutral tier %d", i+1), "neutral", tier)
 			break
 		}
@@ -353,7 +353,7 @@ func timers(clock int, daytime bool, set config.Settings, m *match) []Timer {
 		add(label, "daynight", at)
 	}
 	if m != nil && m.roshan.known {
-		lo, hi := m.roshan.deadAt+t.RoshanRespawnMin, m.roshan.deadAt+t.RoshanRespawnMax
+		lo, hi := m.roshanWindow(t)
 		if clock < lo {
 			add("Roshan window opens", "objective", lo)
 		} else {

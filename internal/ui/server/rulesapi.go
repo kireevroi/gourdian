@@ -28,6 +28,7 @@ type rulesResponse struct {
 	Custom     []coach.RuleSpec              `json:"custom"`
 	Fields     []coach.Field                 `json:"fields"`
 	Events     []coach.Event                 `json:"events"`
+	Traits     []coach.Trait                 `json:"traits"`
 	Categories []string                      `json:"categories"`
 	Templates  []coach.RuleSpec              `json:"templates"`
 	// Fired counts each rule's tips over the last 10 real matches.
@@ -41,7 +42,7 @@ func (s *Server) rulesResponse() rulesResponse {
 		f.Custom = []coach.RuleSpec{}
 	}
 	resp := rulesResponse{Builtin: coach.BuiltinRules(s.cfg.Settings().Language), Overrides: f.Overrides, Custom: f.Custom, Fields: coach.Fields,
-		Events: coach.Events, Categories: coach.Categories, Templates: rules.Templates, Fired: map[string]int{}}
+		Events: coach.Events, Traits: coach.Traits, Categories: coach.Categories, Templates: rules.Templates, Fired: map[string]int{}}
 	if recent, err := s.stats.Recent(50); err == nil {
 		ids := map[string]bool{}
 		for _, m := range recent {
@@ -149,6 +150,21 @@ type testFire struct {
 	Severity string `json:"severity"`
 }
 
+// savedEnemies is the enemy heroes saved with a match, by id, for replaying a rule over it.
+func (s *Server) savedEnemies(matchID string) []int {
+	m, err := s.stats.Match(matchID)
+	if err != nil || len(m.EnemyHeroes) == 0 || s.data == nil {
+		return nil
+	}
+	var ids []int
+	for _, h := range s.data.Heroes() {
+		if slices.Contains(m.EnemyHeroes, h.LocalizedName) {
+			ids = append(ids, h.ID)
+		}
+	}
+	return ids
+}
+
 // handleTestRule replays a recorded match through one rule, without touching the live match.
 func (s *Server) handleTestRule(w http.ResponseWriter, r *http.Request) {
 	var body struct {
@@ -187,7 +203,7 @@ func (s *Server) handleTestRule(w http.ResponseWriter, r *http.Request) {
 			readErr = nil
 		}
 	}
-	tips := coach.TestSpec(s.data, body.Rule, s.cfg.Settings(), states)
+	tips := coach.TestSpec(s.data, body.Rule, s.cfg.Settings(), states, s.savedEnemies)
 	if readErr != nil {
 		http.Error(w, "couldn't read the recording: "+readErr.Error(), http.StatusBadRequest)
 		return
@@ -223,6 +239,8 @@ func (s *Server) handleImportRules(w http.ResponseWriter, r *http.Request) {
 type pickItem struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Key is a hero's short name, which rules about the line-ups name it by.
+	Key string `json:"key,omitempty"`
 }
 
 // handleCatalog lists items and heroes for the rule editor's pickers.
@@ -238,7 +256,7 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		for _, h := range s.data.Heroes() {
-			resp.Heroes = append(resp.Heroes, pickItem{ID: strconv.Itoa(h.ID), Name: h.LocalizedName})
+			resp.Heroes = append(resp.Heroes, pickItem{ID: strconv.Itoa(h.ID), Name: h.LocalizedName, Key: strings.TrimPrefix(h.Name, "npc_dota_hero_")})
 		}
 	}
 	slices.SortFunc(resp.Items, func(a, b pickItem) int { return strings.Compare(a.Name, b.Name) })

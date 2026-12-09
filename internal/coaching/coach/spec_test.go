@@ -158,7 +158,7 @@ func TestCheckAndTestSpec(t *testing.T) {
 			}
 		}
 	}
-	tips := TestSpec(fakeData{}, bkbRule(), set, states)
+	tips := TestSpec(fakeData{}, bkbRule(), set, states, nil)
 	if len(tips) != 2 || !strings.HasPrefix(tips[0].Text, "Buy BKB now (4500g)") {
 		t.Fatalf("test run = %+v", tips)
 	}

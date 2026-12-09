@@ -4,7 +4,7 @@
 
 Everything lives in `trainer.data` in the app folder: matches, per-minute samples, tips, item timings, MMR, reviews, goals and your rules.
 
-- **Stats page**: MMR and the time to a target rank, rolling win rate, last hits at 10:00, GPM, deaths, last-hit curves, mistakes per match, weekly goals, reviews and a hero table.
+- **Stats page**: MMR and the time to a target rank, rolling win rate, last hits at 10:00, GPM, deaths, last-hit curves, mistakes per match, weekly goals, reviews and a hero table, and your record against each enemy hero — games, win rate, your deaths and your best hero against it — over the matches whose enemy heroes are known, from OpenDota's parse or the draft read off your screen.
 - **Import**: Settings › Match history adds your last 50 matches from OpenDota (your Friend ID is learned in your first match). OpenDota needs Expose Public Match Data turned on in Dota.
 - **Recordings**: every match's game data is saved to `recordings\` (the newest 20 are kept), so rules can be tested on real games.
 
@@ -54,7 +54,7 @@ Immortal, so none of these moved.
 
 ## Patch timings
 
-Map timings are built into each version; updating the app brings new patch timings. This version follows **patch 7.41f**, checked against Valve's patch notes (the `dota2.com/datafeed/patchnotes` feed) and Liquipedia:
+Map timings are built into each version; updating the app brings new patch timings. This version follows **patch 7.42a**, checked against Valve's patch notes (the `dota2.com/datafeed/patchnotes` feed):
 
 | What | When | Since |
 |---|---|---|
@@ -64,10 +64,11 @@ Map timings are built into each version; updating the app brings new patch timin
 | Shrines of Wisdom (replaced wisdom runes) | every 7:00; stand in yours for 3 s, an enemy reverses the countdown | 7.38, 7.41 |
 | Lotus pools | a lotus every 3:00, six at most | |
 | Day and night | day from 0:00, then five minutes each | |
-| Tormentor | 20:00, then 10:00 after it dies | 7.39 (was 15:00) |
-| Aghanim's Shard | on sale from 15:00 for 1,400 gold; a Tormentor drops one too | |
-| Neutral items | crafted from Madstone; tiers at 5, 15, 25, 35 and 60 minutes, tier 1 costs 5 Madstone | 7.38 |
-| Roshan | respawns 8–11 minutes after he dies; the Aegis lasts 5:00 | |
+| Tormentor | 15:00, then 10:00 after it dies; it drops a Greater Horn of Battle, and an Aghanim's Shard from its second death | 7.42 (was 20:00) |
+| Aghanim's Shard | on sale from 15:00 for 1,400 gold | |
+| Neutral items | crafted from Madstone; four tiers, at 0, 15, 30 and 50 minutes | 7.42 (was five tiers) |
+| Roshan | respawns 8–11 minutes after he dies, a minute sooner for each time he has died, down to 5–8; the Aegis lasts 5:00 | 7.42 |
+| Glyph | two charges, one back every 6:00, uses 7 seconds apart; a lost building no longer resets it | 7.42 |
 | Skill points | one per level; talents have their own points at 10, 15, 20, 25 and 27–30 | 7.40 |
 
 "Keep buyback gold from 30:00" is coaching advice, not a game rule.

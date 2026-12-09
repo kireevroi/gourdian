@@ -271,6 +271,7 @@ function render() {
   renderCurve(ms);
   renderMistakes(ms, labels);
   renderHeroes(ms);
+  renderAgainst(ms);
   renderMatches(ms);
 }
 
@@ -400,6 +401,26 @@ function renderHeroes(ms) {
       [(avg(g, (m) => Object.values(m.tip_counts || {}).reduce((a, b) => a + b, 0))).toFixed(1), 'num']];
   });
   table($('t-heroes'), [['Hero'], ['Games', 1], ['Win rate', 1], ['K / D / A', 1], ['GPM', 1], ['LH @ 10', 1], ['Warnings', 1]], rows);
+}
+
+// renderAgainst is the player's record against each enemy hero, from the matches whose enemy
+// heroes are known: parsed by OpenDota or read off the screen during the draft.
+function renderAgainst(ms) {
+  const known = ms.filter((m) => (m.enemy_heroes || []).length && (m.result === 'win' || m.result === 'loss'));
+  $('against-card').hidden = !known.length;
+  if (!known.length) return;
+  $('against-sub').textContent = tp('Your record against each enemy hero, over the {n} of {all} matches where the enemy heroes are known', { n: known.length, all: ms.length });
+  const byEnemy = new Map();
+  for (const m of known) for (const e of new Set(m.enemy_heroes)) { if (!byEnemy.has(e)) byEnemy.set(e, []); byEnemy.get(e).push(m); }
+  const rows = [...byEnemy.entries()].sort((a, b) => b[1].length - a[1].length || winPct(a[1]) - winPct(b[1])).map(([enemy, g]) => {
+    const mine = new Map();
+    for (const m of g) { if (!mine.has(m.hero)) mine.set(m.hero, []); mine.get(m.hero).push(m); }
+    // A hero of yours is named once it has met them twice and wins more than it loses.
+    const best = [...mine.entries()].filter(([, x]) => x.length >= 2 && winPct(x) > 50).sort((a, b) => winPct(b[1]) - winPct(a[1]) || b[1].length - a[1].length)[0];
+    return [[enemy], [String(g.length), 'num'], [`${Math.round(winPct(g))}%`, 'num'], [avg(g, (m) => m.deaths).toFixed(1), 'num'],
+      [best ? `${best[0]} (${Math.round(winPct(best[1]))}% / ${best[1].length})` : '–']];
+  });
+  table($('t-against'), [['Enemy hero'], ['Games', 1], ['Win rate', 1], ['Your deaths', 1], ['Your best hero against']], rows);
 }
 
 function renderMatches(ms) {

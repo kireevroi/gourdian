@@ -542,3 +542,16 @@ func TestTheBoardShowsYourRecordAgainstTheirHeroes(t *testing.T) {
 		t.Errorf("notes = %q, want the hero that keeps winning called out", b.Notes)
 	}
 }
+
+// Two heroes past the cap on the player's own record score the same; the better record leads.
+func TestHeroesPastTheCapAreOrderedByTheirRecord(t *testing.T) {
+	in := Input{Role: dota.Mid}
+	in.History = append(games(1, "Aaa Good", 60, 42, time.Hour), games(2, "Zzz Better", 55, 47, time.Hour)...)
+	b := Rank(in, now)
+	if len(b.Best) != 2 || b.Best[0].Score != b.Best[1].Score {
+		t.Fatalf("want both at the cap, got %+v", b.Best)
+	}
+	if b.Best[0].Name != "Zzz Better" {
+		t.Errorf("the 85%% hero should lead the 70%% one: %+v", b.Best)
+	}
+}

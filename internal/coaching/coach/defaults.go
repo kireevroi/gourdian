@@ -44,12 +44,14 @@ func DefaultSpecs(lang string) []RuleSpec {
 		},
 		{
 			ID: "roshan_window", Name: "Roshan may have respawned", Category: "timing",
-			When: Trigger{Type: WhenAfter, Event: "roshan_killed", After: t.RoshanRespawnMin},
+			When: Trigger{Type: WhenChange},
+			If:   []Cond{{Field: "roshan_may_be_up", Op: "true"}},
 			Then: AlertSpec{Text: "Roshan may have respawned (certain by {roshan_max})", Speech: "Roshan may be up", Severity: "info"},
 		},
 		{
 			ID: "roshan_up", Name: "Roshan is certainly up", Category: "timing",
-			When: Trigger{Type: WhenAfter, Event: "roshan_killed", After: t.RoshanRespawnMax},
+			When: Trigger{Type: WhenChange},
+			If:   []Cond{{Field: "roshan_surely_up", Op: "true"}},
 			Then: AlertSpec{Text: "Roshan is definitely up", Speech: "Roshan is up", Severity: "warn"},
 		},
 		{
@@ -169,7 +171,8 @@ func DefaultSpecs(lang string) []RuleSpec {
 		},
 		{
 			ID: "neutral_tier", Name: "Neutral item tier unlocks", Category: "timing",
-			When: Trigger{Type: WhenSchedule, First: t.NeutralTiers[0], Every: t.NeutralTiers[1] - t.NeutralTiers[0], Until: t.NeutralTiers[3]},
+			// The first tier is open from the horn and the last has a rule of its own.
+			When: Trigger{Type: WhenSchedule, First: t.NeutralTiers[1], Every: t.NeutralTiers[2] - t.NeutralTiers[1], Until: t.NeutralTiers[2]},
 			Then: AlertSpec{Text: "Tier {neutral_tier} neutral items: craft yours with Madstone from cleared camps",
 				Speech: "Tier {neutral_tier} neutral items", Severity: "info", Silent: true},
 		},
@@ -182,7 +185,7 @@ func DefaultSpecs(lang string) []RuleSpec {
 		{
 			ID: "tormentor", Name: "Tormentor spawn", Category: "timing",
 			When: Trigger{Type: WhenSchedule, First: t.TormentorSpawn},
-			Then: AlertSpec{Text: "Tormentors have spawned: a free Aghanim's Shard for whoever takes it",
+			Then: AlertSpec{Text: "Tormentor has spawned: it drops a Greater Horn of Battle, and an Aghanim's Shard from its second death",
 				Speech: "Tormentor is up", Severity: "info"},
 		},
 		{
@@ -270,7 +273,8 @@ func DefaultSpecs(lang string) []RuleSpec {
 			When: Trigger{Type: WhenState, For: 30},
 			If: []Cond{
 				{Field: "alive", Op: "true"},
-				{Field: "clock", Op: "ge", Num: float64(t.NeutralTiers[0] + 180)},
+				// Tier 1 is open from the horn, but nobody has the Madstone for it in lane.
+				{Field: "clock", Op: "ge", Num: float64(t.NeutralTiers[0] + 480)},
 				{Field: "neutral_empty", Op: "true"},
 			},
 			Then: AlertSpec{Text: "Your neutral item slot is empty. Clear a camp for Madstone and craft a tier 1 item (5 Madstone)",
@@ -407,13 +411,6 @@ func DefaultSpecs(lang string) []RuleSpec {
 			Cooldown: 300, Max: 5,
 		},
 		{
-			ID: "glyph_refreshed", Name: "Glyph refreshed by a lost barracks", Category: "map",
-			When: Trigger{Type: WhenChange}, Once: true,
-			If: []Cond{{Field: "melee_rax_lost", Op: "ge", Num: 1}},
-			Then: AlertSpec{Text: "You lost your first melee barracks, so your Glyph is ready again",
-				Speech: "Your glyph is ready again", Severity: "warn"},
-		},
-		{
 			ID: "buyback_defend", Name: "Buy back to defend your base", Category: "survival",
 			When: Trigger{Type: WhenState, For: 2},
 			If: []Cond{
@@ -437,6 +434,47 @@ func DefaultSpecs(lang string) []RuleSpec {
 			Then: AlertSpec{Text: "Observer ward stock is full, so restocks are going to waste. Buy wards and place them",
 				Speech: "Ward stock is full", Severity: "info"},
 			Cooldown: 240, Max: 5,
+		},
+		{
+			// Sentries already on the map don't show in the inventory, so this is a nudge and
+			// never counted as a mistake.
+			ID: "enemy_invisible", Name: "No detection against an invisible enemy", Category: "items", Roles: supports,
+			When: Trigger{Type: WhenState, For: 60},
+			If: []Cond{
+				{Field: "alive", Op: "true"},
+				{Field: "clock", Op: "ge", Num: 300},
+				{Field: "enemy_with", Arg: "invisible", Op: "ge", Num: 1},
+				{Field: "has_item", Arg: "dust", Op: "false"},
+				{Field: "has_item", Arg: "ward_sentry", Op: "false"},
+				{Field: "has_item", Arg: "ward_dispenser", Op: "false"},
+				{Field: "has_item", Arg: "gem", Op: "false"},
+			},
+			Then: AlertSpec{Text: "They have {enemy_named:invisible}: carry Dust or Sentry Wards",
+				Speech: "Carry detection for {enemy_named:invisible}", Severity: "info"},
+			Cooldown: 480, Max: 3,
+		},
+		{
+			ID: "enemy_disables", Name: "Black King Bar against a line-up of disables", Category: "items", Roles: cores,
+			When: Trigger{Type: WhenChange}, Once: true,
+			If: []Cond{
+				{Field: "clock", Op: "ge", Num: 1200},
+				{Field: "enemy_with", Arg: "disabler", Op: "ge", Num: 3},
+				{Field: "has_item", Arg: "black_king_bar", Op: "false"},
+			},
+			Then: AlertSpec{Text: "{enemy_named:disabler} can all disable you: plan a {item_name:black_king_bar}",
+				Speech: "They have a lot of disables. Plan a Black King Bar", Severity: "info"},
+		},
+		{
+			ID: "enemy_evasive", Name: "Monkey King Bar against an enemy who dodges attacks", Category: "items", Roles: []string{dota.Carry, dota.Mid},
+			When: Trigger{Type: WhenChange}, Once: true,
+			If: []Cond{
+				{Field: "clock", Op: "ge", Num: 1500},
+				{Field: "enemy_with", Arg: "evasive", Op: "ge", Num: 1},
+				{Field: "has_item", Arg: "monkey_king_bar", Op: "false"},
+				{Field: "has_item", Arg: "bloodthorn", Op: "false"},
+			},
+			Then: AlertSpec{Text: "{enemy_named:evasive} dodges attacks: a {item_name:monkey_king_bar} answers it",
+				Speech: "{enemy_named:evasive} dodges attacks. Think about a Monkey King Bar", Severity: "info"},
 		},
 		{
 			ID: "skill_points", Name: "Unspent skill point", Category: "skills",

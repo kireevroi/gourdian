@@ -16,7 +16,8 @@ type Field struct {
 	Group string `json:"group"`
 	Type  string `json:"type"`           // "number", "bool" or "text"
 	Unit  string `json:"unit,omitempty"` // "clock", "seconds", "percent" or "gold"
-	// Arg is "item" or "ability" when the field needs one picked, such as which item to look for.
+	// Arg is "item", "ability", "hero" or "trait" when the field needs one picked, such as
+	// which item to look for.
 	Arg  string `json:"arg,omitempty"`
 	Help string `json:"help,omitempty"`
 
@@ -36,7 +37,9 @@ func flag(f func(c *Ctx) bool) func(*Ctx, string) bool {
 func f64[T ~int](v T) float64 { return float64(v) }
 
 // Fields lists what custom rules can use, grouped for the editor.
-var Fields = []Field{
+var Fields = slices.Concat(coreFields, lineupFields)
+
+var coreFields = []Field{
 	{ID: "clock", Label: "Game clock", Group: "Match", Type: "number", Unit: "clock", Help: "Minutes and seconds on the in-game clock; negative before the horn.",
 		num: num(func(c *Ctx) float64 { return f64(c.Clock) })},
 	{ID: "daytime", Label: "It's day", Group: "Match", Type: "bool", flag: flag(func(c *Ctx) bool { return c.S.Map.Daytime })},
@@ -69,15 +72,22 @@ var Fields = []Field{
 			if !c.m.roshan.known {
 				return 0
 			}
-			return f64(c.m.roshan.deadAt + c.T.RoshanRespawnMin)
+			lo, _ := c.m.roshanWindow(c.T)
+			return f64(lo)
 		})},
 	{ID: "roshan_max", Label: "Latest Roshan respawn", Group: "Match", Type: "number", Unit: "clock",
 		num: num(func(c *Ctx) float64 {
 			if !c.m.roshan.known {
 				return 0
 			}
-			return f64(c.m.roshan.deadAt + c.T.RoshanRespawnMax)
+			_, hi := c.m.roshanWindow(c.T)
+			return f64(hi)
 		})},
+	{ID: "roshan_may_be_up", Label: "Roshan may have respawned", Group: "Match", Type: "bool",
+		Help: "From the earliest he can come back after the last death you saw. Each death brings his next respawn a minute sooner.",
+		flag: flag(func(c *Ctx) bool { lo, _ := c.m.roshanWindow(c.T); return c.m.roshan.known && c.Clock >= lo })},
+	{ID: "roshan_surely_up", Label: "Roshan has certainly respawned", Group: "Match", Type: "bool",
+		flag: flag(func(c *Ctx) bool { _, hi := c.m.roshanWindow(c.T); return c.m.roshan.known && c.Clock >= hi })},
 	{ID: "aegis_holder", Label: "Whose Aegis", Group: "Match", Type: "text",
 		Help: "Yours, your team's or the enemy's.",
 		text: func(c *Ctx, _ string) string {
@@ -126,8 +136,8 @@ var Fields = []Field{
 		Help: "A tier 3 or 4 tower, a barracks or the ancient of yours is losing health.",
 		flag: flag(func(c *Ctx) bool { _, d := c.m.buildingDrop(inBase); return d > 0 })},
 	{ID: "glyph_ready", Label: "Your Glyph is ready", Group: "Match", Type: "bool",
-		Help: "Your team's Glyph comes back 5 minutes after use, or as soon as a tower or barracks of yours falls.",
-		flag: flag(func(c *Ctx) bool { return c.m.glyphReady(c.Clock, c.T.GlyphCooldown) })},
+		Help: "Your team's Glyph holds two charges; a spent one comes back after 6 minutes, and uses are 7 seconds apart.",
+		flag: flag(func(c *Ctx) bool { return c.m.glyph.ready(c.Clock, c.T) })},
 	{ID: "melee_rax_lost", Label: "Melee barracks of yours destroyed", Group: "Match", Type: "number",
 		num: num(func(c *Ctx) float64 {
 			n := 0

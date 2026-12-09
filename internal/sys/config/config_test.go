@@ -15,7 +15,7 @@ import (
 
 func TestOpenCreatesTokenAndKeepsDefaultsForMissingKeys(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"settings":{"role":"mid","timings":{"tormentor_spawn":1200}}}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"settings":{"role":"mid","timings":{"tormentor_spawn":1}}}`), 0o600)
 	st, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -27,7 +27,7 @@ func TestOpenCreatesTokenAndKeepsDefaultsForMissingKeys(t *testing.T) {
 	if !c.Settings.AI.Enabled || c.Settings.Recording.Keep != 20 {
 		t.Fatalf("defaults not merged: %+v", c.Settings)
 	}
-	if c.Settings.Timings.TormentorSpawn != 1200 {
+	if c.Settings.Timings.TormentorSpawn != dota.DefaultTimings().TormentorSpawn {
 		t.Fatal("timings come from the app version, not config.json")
 	}
 	reopened, _ := Open(dir)
@@ -59,7 +59,7 @@ func TestSettingsCopiesDontShareMemory(t *testing.T) {
 	}
 	copy.DisabledRules[0] = "y"
 	copy.Timings.NeutralTiers[0] = 99
-	if got := st.Settings(); got.DisabledRules[0] != "x" || got.Timings.NeutralTiers[0] != 300 {
+	if got := st.Settings(); got.DisabledRules[0] != "x" || got.Timings.NeutralTiers[0] != dota.DefaultTimings().NeutralTiers[0] {
 		t.Fatalf("stored settings alias the caller's slices: %v %v", got.DisabledRules, got.Timings.NeutralTiers)
 	}
 }
