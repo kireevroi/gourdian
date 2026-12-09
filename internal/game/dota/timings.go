@@ -15,30 +15,46 @@ type Timings struct {
 	ShardFrom        int   `json:"shard_from"`
 	RoshanRespawnMin int   `json:"roshan_respawn_min"`
 	RoshanRespawnMax int   `json:"roshan_respawn_max"`
-	AegisDuration    int   `json:"aegis_duration"`
-	GlyphCooldown    int   `json:"glyph_cooldown"`
-	BuybackFrom      int   `json:"buyback_from"`
+	// Each Roshan death takes RoshanRespawnStep off his next respawn, down to RoshanRespawnFloor.
+	RoshanRespawnStep  int `json:"roshan_respawn_step"`
+	RoshanRespawnFloor int `json:"roshan_respawn_floor"`
+	AegisDuration      int `json:"aegis_duration"`
+	GlyphCharges       int `json:"glyph_charges"`
+	GlyphRecharge      int `json:"glyph_recharge"`
+	GlyphGap           int `json:"glyph_gap"`
+	BuybackFrom        int `json:"buyback_from"`
 }
 
-// DefaultTimings are the map timings of patch 7.41f, checked against Valve's patch notes
-// (dota2.com/datafeed/patchnotes) and Liquipedia on 2026-09-18.
+// RoshanRespawn is the window, in seconds after his death, in which Roshan comes back once he
+// has died kills times this match.
+func (t Timings) RoshanRespawn(kills int) (lo, hi int) {
+	lo = max(t.RoshanRespawnMin-t.RoshanRespawnStep*kills, min(t.RoshanRespawnFloor, t.RoshanRespawnMin))
+	return lo, lo + t.RoshanRespawnMax - t.RoshanRespawnMin
+}
+
+// DefaultTimings are the map timings of patch 7.42a, checked against Valve's patch notes
+// (dota2.com/datafeed/patchnotes) on 2026-12-01.
 func DefaultTimings() Timings {
 	return Timings{
-		BountyRuneEvery:  240,                               // 0:00, then every 4:00 since 7.38
-		WaterRunes:       []int{120, 240},                   // 2:00 and 4:00
-		PowerRuneFirst:   360,                               // 6:00
-		PowerRuneEvery:   120,                               // then every 2:00
-		WisdomRuneEvery:  420,                               // Shrines of Wisdom every 7:00 since 7.38
-		LotusEvery:       180,                               // a lotus every 3:00, six at most
-		DayNightEvery:    300,                               // day from 0:00, night from 5:00, and so on
-		TormentorSpawn:   1200,                              // 20:00 since 7.39, then 10:00 after it dies
-		NeutralTiers:     []int{300, 900, 1500, 2100, 3600}, // Madstone cap rises at 5/15/25/35/60 min
-		ShardFrom:        900,                               // Aghanim's Shard goes on sale at 15:00
-		RoshanRespawnMin: 480,                               // 8 to 11 minutes after he dies
-		RoshanRespawnMax: 660,
-		AegisDuration:    300,
-		GlyphCooldown:    300,  // or less: losing a tower or barracks brings the Glyph back
-		BuybackFrom:      1800, // coaching choice, not a game rule: keep buyback gold from 30:00
+		BountyRuneEvery:    240,                       // 0:00, then every 4:00 since 7.38
+		WaterRunes:         []int{120, 240},           // 2:00 and 4:00
+		PowerRuneFirst:     360,                       // 6:00
+		PowerRuneEvery:     120,                       // then every 2:00
+		WisdomRuneEvery:    420,                       // Shrines of Wisdom every 7:00 since 7.38
+		LotusEvery:         180,                       // a lotus every 3:00, six at most
+		DayNightEvery:      300,                       // day from 0:00, night from 5:00, and so on
+		TormentorSpawn:     900,                       // 15:00 since 7.42, then 10:00 after it dies
+		NeutralTiers:       []int{0, 900, 1800, 3000}, // four tiers since 7.42: 0, 15, 30 and 50 min
+		ShardFrom:          900,                       // Aghanim's Shard goes on sale at 15:00
+		RoshanRespawnMin:   480,                       // 8 to 11 minutes after he dies,
+		RoshanRespawnMax:   660,
+		RoshanRespawnStep:  60,  // a minute sooner for each death since 7.42,
+		RoshanRespawnFloor: 300, // never under 5 to 8 minutes
+		AegisDuration:      300,
+		GlyphCharges:       2, // since 7.42 the Glyph holds charges and a lost building no longer resets it
+		GlyphRecharge:      360,
+		GlyphGap:           7,
+		BuybackFrom:        1800, // coaching choice, not a game rule: keep buyback gold from 30:00
 	}
 }
 

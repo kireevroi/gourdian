@@ -83,7 +83,7 @@ All of those numbers are yours to change, on Settings › **Pick help**, because
 
 The top of the list is read aloud for each position you name, and again once the other side has finished each wave of picks, since that is when the advice has changed. Each reading starts with who they have, so you can hear whether the trainer is reading your screen correctly. The AI coach adds a sentence on which to take (AI page › **A word on your pick**), and it answers again on each wave too — its first answer is made before anyone has picked.
 
-Once you take a hero the advice about which to take goes, since it is settled, but the draft stays up: who the other side has taken and what the two line-ups are short of keep filling in while the rest of them pick, which is what tells you what to buy and what to expect. The card goes when the game starts, but the line-up is kept for the match: the AI coach is told who is on each side, and the enemy heroes are saved with the match.
+Once you take a hero the advice about which to take goes, since it is settled, but the draft stays up: who the other side has taken and what the two line-ups are short of keep filling in while the rest of them pick, which is what tells you what to buy and what to expect. The card goes when the game starts, but the line-up is kept for the match: the AI coach is told who is on each side, the enemy heroes are saved with the match, and [rules](rules.md#rules-about-the-line-ups) can react to who was picked — a support is reminded to carry detection against a hero that turns invisible.
 
 ### Where the enemy picks come from
 

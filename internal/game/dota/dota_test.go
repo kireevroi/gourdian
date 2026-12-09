@@ -112,3 +112,12 @@ func TestRankName(t *testing.T) {
 		}
 	}
 }
+
+func TestRoshanRespawnShortensWithEachDeath(t *testing.T) {
+	tm := DefaultTimings()
+	for kills, want := range map[int][2]int{0: {480, 660}, 1: {420, 600}, 2: {360, 540}, 3: {300, 480}, 6: {300, 480}} {
+		if lo, hi := tm.RoshanRespawn(kills); lo != want[0] || hi != want[1] {
+			t.Errorf("after %d deaths: %d to %d, want %v", kills, lo, hi, want)
+		}
+	}
+}

@@ -145,22 +145,15 @@ func (m *match) seeChat(c gsi.Chat, clock int) {
 		}
 	case "CHAT_MESSAGE_GLYPH_USED": // playerid1 is the team
 		if c.Player1 == team {
-			m.glyph.used, m.glyph.at = true, clock
-		}
-	// Losing any tower or barracks brings the Glyph back. Value is the team that destroyed it.
-	case "CHAT_MESSAGE_TOWER_KILL", "CHAT_MESSAGE_BARRACKS_KILL":
-		if c.Value != team {
-			m.glyph.used = false
-		}
-	case "CHAT_MESSAGE_TOWER_DENY":
-		if c.Value == team {
-			m.glyph.used = false
+			m.glyph.uses = append(m.glyph.uses, clock)
 		}
 	}
 }
 
-func (m *match) glyphReady(clock, cooldown int) bool {
-	return !m.glyph.used || clock >= m.glyph.at+cooldown
+// roshanWindow is the clock span in which Roshan comes back from the death last seen.
+func (m *match) roshanWindow(t dota.Timings) (lo, hi int) {
+	lo, hi = t.RoshanRespawn(m.roshan.kills)
+	return m.roshan.deadAt + lo, m.roshan.deadAt + hi
 }
 
 // reincarnated is the Aegis bringing the player back: their HP hits 0 as it leaves the inventory.

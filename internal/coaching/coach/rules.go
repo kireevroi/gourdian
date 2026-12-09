@@ -118,9 +118,9 @@ func init() {
 		pipe crimson_guard mekansm guardian_greaves arcane_boots hand_of_midas silver_edge invis_sword orchid bloodthorn
 		nullifier abyssal_blade refresher shivas_guard blade_mail solar_crest spirit_vessel urn_of_shadows rod_of_atos gungir
 		diffusal_blade disperser heavens_halberd bfury harpoon boots_of_bearing holy_locket ancient_janggo veil_of_discord
-		meteor_hammer helm_of_the_overlord helm_of_the_dominator mjollnir armlet mask_of_madness phase_boots power_treads
+		meteor_hammer starforge helm_of_the_dominator mjollnir armlet mask_of_madness phase_boots power_treads
 		bottle faerie_fire cheese travel_boots travel_boots_2 soul_ring pavise dagon dagon_2 dagon_3 dagon_4 dagon_5 sphere
-		bullwhip`) {
+		bullwhip bloodslinger caduceus skypiercer berserkers_sabatons`) {
 		activeItems[n] = true
 	}
 }

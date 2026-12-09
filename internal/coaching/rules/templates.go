@@ -52,4 +52,8 @@ var Templates = []coach.RuleSpec{
 		If:       []coach.Cond{{Field: "near_fountain", Op: "true"}, {Field: "hp_pct", Op: "ge", Num: 90}, {Field: "clock", Op: "ge", Num: 60}},
 		Then:     coach.AlertSpec{Text: "Still in base at full health. Get back out", Severity: "warn", Mistake: true, Advice: "Leave base as soon as you're healed."},
 		Cooldown: 90},
+	{Name: "Enemy picked a hero", Category: "items", Match: "all",
+		When: coach.Trigger{Type: coach.WhenEvent, Event: "horn"}, Once: true,
+		If:   []coach.Cond{{Field: "enemy_has", Arg: "phantom_assassin", Op: "true"}},
+		Then: coach.AlertSpec{Text: "They have Phantom Assassin: don't fight her alone once she has her ultimate", Severity: "info"}},
 }

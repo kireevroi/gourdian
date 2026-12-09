@@ -64,7 +64,7 @@ const (
 	// freshPct: the roster median is 49.7%, so 52% (the top sixth) is the bar for a stranger.
 	freshPct = 52
 
-	// TODO: tune. yoursCap saturates above about 65%, so the best two heroes tie.
+	// yoursCap is reached from about 65% on a long record; Hero.edge orders the heroes past it.
 	yoursCap = 15
 	metaCap  = 6
 	fitBonus = 3
@@ -119,6 +119,9 @@ type Hero struct {
 	AvgDeaths float64  `json:"avg_deaths,omitempty"`
 	AvgLH10   int      `json:"avg_lh10,omitempty"`
 	Why       []string `json:"why,omitempty"`
+	// edge is the player's own record before yoursCap cuts it off, which is what separates
+	// two heroes that both reach the cap.
+	edge float64
 }
 
 const (
@@ -257,7 +260,7 @@ func taken(in Input) map[int]bool {
 }
 
 func byScore(a, b Hero) int {
-	return cmp.Or(b.Score-a.Score, b.Games-a.Games, cmp.Compare(a.Name, b.Name))
+	return cmp.Or(b.Score-a.Score, cmp.Compare(b.edge, a.edge), b.Games-a.Games, cmp.Compare(a.Name, b.Name))
 }
 
 func gather(in Input, t Tuning, now time.Time) map[int]*record {
@@ -300,7 +303,8 @@ func yours(r *record, h *Hero, t Tuning, w words) int {
 		return 0
 	}
 	rate := r.weighted / r.weight * 100
-	term := clamp(int(math.Round((rate-even)*(r.weight/(r.weight+float64(t.TrustAfter))))), yoursCap)
+	h.edge = (rate - even) * (r.weight / (r.weight + float64(t.TrustAfter)))
+	term := clamp(int(math.Round(h.edge)), yoursCap)
 	h.Why = append(h.Why, w.f("your %d games %d%%", "ваших матчей: %d, %d%%", r.games, h.WinPct))
 	return term
 }

@@ -35,7 +35,7 @@ func played(t *testing.T, spec coach.RuleSpec, role string, to int) []int {
 				return
 			}
 		}
-	}) {
+	}, nil) {
 		at = append(at, tip.Clock)
 	}
 	return at

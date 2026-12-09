@@ -1,7 +1,6 @@
 package coach
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -53,16 +52,7 @@ func TestGlyphInRussianNamesTheBuilding(t *testing.T) {
 	}
 }
 
-func TestGlyphRefreshedAndBuybackToDefend(t *testing.T) {
-	raxDown := func(s *gsi.State) {
-		push(s)
-		if s.Map.ClockTime >= 1810 {
-			s.Buildings["radiant"]["good_rax_melee_mid"] = gsi.Building{Health: 0, MaxHealth: 2200}
-		}
-	}
-	if got := byRule(play(newEngine(nil), settings(dota.Carry), 1800, 1830, raxDown), "glyph_refreshed"); len(got) != 1 {
-		t.Fatalf("glyph refresh tips = %+v", got)
-	}
+func TestBuybackToDefend(t *testing.T) {
 	dead := func(s *gsi.State) {
 		s.Hero.Alive, s.Hero.RespawnSeconds = false, 45
 		s.Hero.BuybackCost, s.Player.Gold = 1500, 3000
@@ -75,7 +65,7 @@ func TestGlyphRefreshedAndBuybackToDefend(t *testing.T) {
 	}
 }
 
-func TestNoGlyphTipWhileYourGlyphCoolsDown(t *testing.T) {
+func TestNoGlyphTipWhileYourGlyphHasNoCharge(t *testing.T) {
 	// GSI lists the newest event first.
 	pushWith := func(events ...gsi.Event) func(*gsi.State) {
 		return func(s *gsi.State) {
@@ -91,21 +81,41 @@ func TestNoGlyphTipWhileYourGlyphCoolsDown(t *testing.T) {
 		return byRule(play(newEngine(nil), settings(dota.Mid), 585, 640, pushWith(events...)), "glyph")
 	}
 	ours := chat(590, `{"type":"CHAT_MESSAGE_GLYPH_USED","playerid1":2,"time":590.4}`)
-	if got := glyphs(ours); len(got) != 0 {
-		t.Fatalf("your team used its Glyph at 9:50: %+v", got)
+	again := chat(598, `{"type":"CHAT_MESSAGE_GLYPH_USED","playerid1":2,"time":598.2}`)
+	if got := glyphs(ours); len(got) != 1 || got[0].Clock < 597 {
+		t.Fatalf("one use leaves a charge, ready 7 seconds later: %+v", got)
+	}
+	if got := glyphs(ours, again); len(got) != 0 {
+		t.Fatalf("both charges are spent: %+v", got)
 	}
 	if got := glyphs(chat(590, `{"type":"CHAT_MESSAGE_GLYPH_USED","playerid1":3,"time":590.4}`)); len(got) != 1 {
 		t.Fatalf("the enemy's Glyph isn't yours: %+v", got)
 	}
-	lost := `{"type":"CHAT_MESSAGE_TOWER_KILL","value":3,"playerid1":7,"value3":1,"time":%s}`
-	if got := glyphs(ours, chat(595, fmt.Sprintf(lost, "595.5"))); len(got) != 1 {
-		t.Fatalf("losing a tower brings the Glyph back: %+v", got)
+	lost := chat(600, `{"type":"CHAT_MESSAGE_TOWER_KILL","value":3,"playerid1":7,"value3":1,"time":600.5}`)
+	if got := glyphs(ours, again, lost); len(got) != 0 {
+		t.Fatalf("since 7.42 a lost tower doesn't bring the Glyph back: %+v", got)
 	}
-	if got := glyphs(chat(590, fmt.Sprintf(lost, "590.1")), ours); len(got) != 0 {
-		t.Fatalf("a tower lost just before the Glyph doesn't bring it back: %+v", got)
+}
+
+func TestGlyphCharges(t *testing.T) {
+	tm := dota.DefaultTimings()
+	g := glyphState{uses: []int{100, 200}}
+	for clock, want := range map[int]int{50: 2, 150: 1, 300: 0, 459: 0, 460: 1, 819: 1, 820: 2} {
+		if got := (glyphState{uses: usesUntil(g.uses, clock)}).charges(clock, tm); got != want {
+			t.Errorf("charges at %d = %d, want %d", clock, got, want)
+		}
 	}
-	taken := chat(595, `{"type":"CHAT_MESSAGE_TOWER_KILL","value":2,"playerid1":1,"value3":1,"time":595.5}`)
-	if got := glyphs(ours, taken); len(got) != 0 {
-		t.Fatalf("taking an enemy tower doesn't bring your Glyph back: %+v", got)
+	if g.ready(205, tm) || (glyphState{uses: []int{100}}).ready(105, tm) || !(glyphState{uses: []int{100}}).ready(107, tm) {
+		t.Error("a Glyph is ready 7 seconds after the last one, while a charge is left")
 	}
+}
+
+func usesUntil(uses []int, clock int) []int {
+	var out []int
+	for _, u := range uses {
+		if u <= clock {
+			out = append(out, u)
+		}
+	}
+	return out
 }

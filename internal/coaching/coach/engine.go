@@ -99,6 +99,7 @@ type Engine struct {
 	tips        []Tip
 	focus       string
 	roleNote    string
+	lineup      lineup
 }
 
 func New(data Data, log *slog.Logger) *Engine {
@@ -198,7 +199,7 @@ func (e *Engine) SetOverrides(o map[string]RuleOverride) {
 // and asked for the targets before taking it.
 func (e *Engine) newCtx(s, prev *gsi.State, set config.Settings, targets Targets, now time.Time) *Ctx {
 	return &Ctx{S: s, Prev: prev, Clock: s.Map.ClockTime, Settings: set, T: set.Timings, Focus: e.focus, RoleNote: e.roleNote,
-		Targets: targets, data: e.data, m: e.match, now: now}
+		Targets: targets, data: e.data, m: e.match, now: now, lineup: e.lineup}
 }
 
 func discardLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -624,7 +625,7 @@ func (m *match) observe(s, prev *gsi.State, t dota.Timings) {
 		m.eventAt[ev.EventType] = ev.GameTime - offset
 		switch ev.EventType {
 		case "roshan_killed":
-			m.roshan = roshanState{known: true, deadAt: ev.GameTime - offset, team: ev.KilledByTeam}
+			m.roshan = roshanState{known: true, deadAt: ev.GameTime - offset, team: ev.KilledByTeam, kills: m.roshan.kills + 1}
 		case "aegis_picked_up":
 			team := "radiant"
 			if ev.PlayerID >= 5 {
@@ -724,6 +725,7 @@ type Ctx struct {
 
 	data     Data
 	m        *match
+	lineup   lineup
 	rule     *Rule
 	override *RuleOverride
 	now      time.Time

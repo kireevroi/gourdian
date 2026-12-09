@@ -165,6 +165,9 @@ func (r RuleSpec) Validate() error {
 		if f.Arg != "" && c.Arg == "" {
 			return fmt.Errorf("condition %d: pick the %s for %q", i+1, f.Arg, f.Label)
 		}
+		if f.Arg == "trait" && !knownTrait(c.Arg) {
+			return fmt.Errorf("condition %d: unknown trait %q", i+1, c.Arg)
+		}
 		ops := map[string][]string{"number": NumberOps, "bool": BoolOps, "text": TextOps}[f.Type]
 		if !slices.Contains(ops, c.Op) {
 			return fmt.Errorf("condition %d: %q can't be compared with %q", i+1, f.Label, c.Op)
@@ -443,12 +446,17 @@ func (e *Engine) CheckSpec(spec RuleSpec, set config.Settings) ([]CondResult, bo
 }
 
 // TestSpec runs one rule over recorded game states and returns every alert it would have given.
-func TestSpec(data Data, spec RuleSpec, set config.Settings, states func(yield func(*gsi.State) bool)) []Tip {
+// enemiesOf gives the enemy heroes saved with a match, since a recording holds only Dota's feed.
+func TestSpec(data Data, spec RuleSpec, set config.Settings, states func(yield func(*gsi.State) bool), enemiesOf func(matchID string) []int) []Tip {
 	e := New(data, discardLogger())
 	e.rules = []Rule{compileSpec(spec)}
 	var tips []Tip
 	for s := range states {
-		tips = append(tips, e.Update(s, set).Tips...)
+		res := e.Update(s, set)
+		if res.NewMatch && enemiesOf != nil {
+			e.SetLineup(res.MatchID, nil, enemiesOf(res.MatchID))
+		}
+		tips = append(tips, res.Tips...)
 		if len(tips) >= 200 {
 			break
 		}

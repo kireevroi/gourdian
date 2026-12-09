@@ -17,6 +17,23 @@ const parseClock = (v) => {
   if (m) return (m[1] ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3]));
   return Number(v) || 0;
 };
+const heroByKey = (key) => (catalog.heroes.find((h) => h.key === key) || {}).name || key;
+const heroKey = (text) => {
+  const t = String(text).trim().toLowerCase();
+  const hit = catalog.heroes.find((h) => h.name.toLowerCase() === t || h.key === t);
+  return hit ? hit.key : t.replace(/\s+/g, '_');
+};
+// argInput is the picker for a value that needs one: an item, a hero, a trait or an ability.
+function argInput(c, i, f) {
+  const at = `data-i="${i}" data-k="arg"`;
+  switch (f.arg) {
+    case 'item': return `<input ${at} list="item-list" value="${esc(c.arg ? itemName(c.arg) : '')}" placeholder="which item">`;
+    case 'hero': return `<input ${at} list="hero-list" value="${esc(c.arg ? heroByKey(c.arg) : '')}" placeholder="which hero">`;
+    case 'trait': return `<select ${at}>${(data.traits || []).map((x) => `<option value="${x.id}" ${x.id === c.arg ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>`;
+    case 'ability': return `<input ${at} value="${esc(c.arg || '')}" placeholder="ability name">`;
+  }
+  return '<span></span>';
+}
 const itemName = (id) => (catalog.items.find((i) => i.id === id) || {}).name || id;
 
 async function load() {
@@ -161,7 +178,7 @@ function renderCustom() {
         const f = fieldOf(c.field) || data.fields[0];
         return `<div class="cond">
           <select data-i="${i}" data-k="field">${fieldOptions(c.field)}</select>
-          ${f.arg ? `<input data-i="${i}" data-k="arg" list="${f.arg === 'item' ? 'item-list' : ''}" value="${esc(f.arg === 'item' && c.arg ? itemName(c.arg) : c.arg || '')}" placeholder="${f.arg === 'item' ? 'which item' : 'ability name'}">` : '<span></span>'}
+          ${argInput(c, i, f)}
           <select data-i="${i}" data-k="op">${OPS[f.type].map(([v, n]) => `<option value="${v}" ${v === c.op ? 'selected' : ''}>${n}</option>`).join('')}</select>
           ${valueInput(c, i, f)}
           <span class="live" id="live-${i}"></span>
@@ -246,9 +263,13 @@ function bindCustom() {
     if (k === 'field') {
       const f = fieldOf(e.target.value);
       r.if[Number(el.dataset.i)] = { field: f.id, op: OPS[f.type][f.type === 'number' ? 4 : 0][0] };
+      if (f.arg === 'trait') r.if[Number(el.dataset.i)].arg = ((data.traits || [])[0] || {}).id;
       rerender();
     } else if (k === 'op') { c.op = e.target.value; rerender(); }
-    else if (k === 'arg') c.arg = fieldOf(c.field).arg === 'item' ? itemID(e.target.value) : e.target.value.trim();
+    else if (k === 'arg') {
+      const kind = fieldOf(c.field).arg;
+      c.arg = kind === 'item' ? itemID(e.target.value) : kind === 'hero' ? heroKey(e.target.value) : e.target.value.trim();
+    }
     else if (k === 'text') c.text = e.target.value;
     else c[k] = fieldOf(c.field).unit === 'clock' ? parseClock(e.target.value) : Number(e.target.value);
   }));

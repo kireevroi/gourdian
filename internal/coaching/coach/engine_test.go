@@ -263,11 +263,11 @@ func TestRoshanEventTimers(t *testing.T) {
 		}
 	})
 	killed := byRule(tips, "roshan")
-	if len(killed) != 1 || !strings.Contains(killed[0].Text, "Roshan killed by the enemy team at 20:05. Respawns between 28:05 and 31:05") {
+	if len(killed) != 1 || !strings.Contains(killed[0].Text, "Roshan killed by the enemy team at 20:05. Respawns between 27:05 and 30:05") {
 		t.Fatalf("kill tip = %+v", killed)
 	}
 	window := byRule(tips, "roshan_window")
-	if len(window) != 1 || window[0].Clock != 1685 {
+	if len(window) != 1 || window[0].Clock != 1625 {
 		t.Fatalf("window tip = %+v", window)
 	}
 }
